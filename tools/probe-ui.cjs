@@ -470,23 +470,44 @@ async function waitFor(cdp, expression, timeoutMs, what) {
   // 2. Escape out of the writing screen, then 3. out of SilentBoy.
   await clickText('SilentBoy');
   await sleep(600);
-  await clickText('New Piece');
-  await sleep(700);
-  const writing = /esc to leave/i.test(await onScreen());
-  step('a new piece opens the writing screen', writing, writing ? '' : 'no writing screen');
 
-  if (writing) {
-    // The confirm dialog is a browser prompt; accept it so the flow can continue.
-    await cdp.send('Page.setJavaScriptDialogOpeningHandler', { action: 'accept' }).catch(() => {});
+  // Installed before anything can raise a dialog. The confirm on leaving is a real
+  // browser prompt, and if the handler is not in place first the dialog blocks the
+  // page and the Escape that follows silently does nothing — which looks exactly
+  // like a broken exit and is not.
+  await cdp.send('Page.setJavaScriptDialogOpeningHandler', { action: 'accept' }).catch(() => {});
+
+  await clickText('New Piece');
+  /**
+   * Polled, not slept on, and keyed on something only the writing screen has.
+   *
+   * The first version waited for "esc to leave" — which is on the *library* screen
+   * too, so the test could never pass and I nearly "fixed" working code because of
+   * it. The word counter only exists while writing, so it actually distinguishes the
+   * two. A fixed wait was also flaky, which is worse than no test at all.
+   */
+  const writingMarker = `/\\d+ words · \\d+ lines/`;
+  const gotWriting = await waitFor(cdp, `${writingMarker}.test(document.body.innerText)`, 8000, 'the writing screen');
+  step('a new piece opens the writing screen', gotWriting, gotWriting ? '' : 'no writing screen');
+
+  if (gotWriting) {
     await press('Escape');
-    await sleep(700);
-    const back = /New Piece/i.test(await onScreen());
+    const back = await waitFor(
+      cdp,
+      `!${writingMarker}.test(document.body.innerText)`,
+      8000,
+      'the library to come back'
+    );
     step('Escape leaves the writing screen', back, back ? '' : 'still writing');
   }
 
   await press('Escape');
-  await sleep(800);
-  const afterEscape = await viewNow();
+  const afterEscape = await waitFor(
+    cdp,
+    `document.querySelector('[data-view]')?.getAttribute('data-view') === 'list'`,
+    8000,
+    'the task list'
+  ).then(() => viewNow());
   step('Escape from the library leaves SilentBoy', afterEscape === 'list', `view=${afterEscape}`);
 
   console.log('\nUI probe — driven in a real browser engine\n');

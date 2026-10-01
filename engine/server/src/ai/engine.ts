@@ -609,13 +609,28 @@ export interface RawMessageRow extends Omit<Message, "links"> {
  * the database untouched, so the window can be widened later and the older
  * messages can still be read — it just is not the default, because a free tier
  * would spend its whole quota on history the student already attended.
+ *
+ * **Newest first**, and that is a deliberate reversal.
+ *
+ * It used to be oldest first, on the reasoning that history sets the baseline that
+ * later announcements amend. But the projection rebuilds the whole schedule from
+ * every analysis each time it runs, so the order does not affect correctness at
+ * all — and the effect on what the student sees is severe. Reading oldest-first
+ * meant the messages for *today* were read last, so after an hour of a free tier
+ * working away the Classes screen had nothing for today, which is the only day
+ * anyone actually reads. Measured on real data: 66 messages pending, every one of
+ * them from yesterday or today, and zero events for either.
+ *
+ * Newest first means a run that is cut short by a rate limit has still produced the
+ * useful part. The baseline argument only holds if the projection is incremental,
+ * and it is not.
  */
-export function unanalyzedMessages(limit: number, priorityFirst = true): RawMessageRow[] {
-  // Oldest messages first: the backlog is history, and history sets the baseline
-  // schedule that later postponements amend. Retries jump to the front.
-  const order = priorityFirst
-    ? "CASE WHEN a.provider = 'error' THEN 0 ELSE 1 END, m.date ASC"
-    : "m.date DESC";
+export function unanalyzedMessages(limit: number, newestFirst = true): RawMessageRow[] {
+  // Retries first: those are one request from being a result, and leaving them
+  // behind means reading the same message twice on the next run.
+  const order = newestFirst
+    ? "CASE WHEN a.provider = 'error' THEN 0 ELSE 1 END, m.date DESC"
+    : "m.date ASC";
   return db
     .prepare(
       `SELECT m.*,
