@@ -1,217 +1,236 @@
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 
 /**
  * Talking to the reading engine.
  *
- * The engine (formerly ClassRadar) runs as its own process on a fixed port and
- * is reached through Rust rather than straight from the webview. That keeps the
- * URL in one place, means the browser side never needs a CORS exemption, and
- * gives one honest answer to "is it even running?".
+ * The engine is a separate process on a loopback port, and every call goes
+ * through a Rust command rather than a browser fetch. That keeps the port and the
+ * data folder in one place, means the webview never needs a CORS exemption or
+ * knows where anything is on disk, and gives a single honest answer to "is it
+ * even running?".
  */
 
-export interface EngineKey {
+/** The one port both halves agree on. */
+export const ENGINE_PORT = 5188;
+
+export interface EngineState {
+  ok?: boolean;
+  mode?: string;
+  authenticated?: boolean;
+  account?: { username?: string; firstName?: string } | null;
+  mtprotoConfigured?: boolean;
+  sessionStored?: boolean;
+  providerReady?: boolean;
+  telegramConnected?: boolean;
+  lastSyncAt?: number | null;
+  pendingAnalysis?: number;
+  advice?: { headline: string; detail?: string; action?: string } | null;
+  aiStats?: { aiOk: number; aiFailed: number; lowConfidence: number };
+  settings?: {
+    provider: string;
+    model: string;
+    batchSize: number;
+    autoSyncEnabled: boolean;
+    autoSyncMinutes: number;
+  };
+  channels?: Array<{ id: number; username: string; title: string; subject: string; teacher: string; kind: string; accent: string; enabled: number; last_sync_at: number | null; last_scanned_id: number; member_count: number | null }>;
+  [k: string]: unknown;
+}
+
+/** Per-channel reading coverage, from the engine's own SQL. */
+export interface EngineChannelStats {
   id: number;
-  provider: string;
-  label: string;
-  masked: string;
-  status: 'active' | 'rate_limited' | 'invalid' | 'unknown';
-  enabled: boolean;
-  coolingDown: boolean;
-  disabledUntil: number;
-  ok: number;
-  fail: number;
-  used: number;
-  lastUsed: number;
-  lastOk: number;
-  lastError: string | null;
+  messages: number;
+  understood: number;
+  rulesOnly: number;
+  failed: number;
+  oldest: number | null;
+  newest: number | null;
+  events: number;
+  links: number;
 }
 
 export interface EngineConnection {
   id: string;
-  kind: 'service' | 'custom';
   name: string;
-  note: string;
-  baseUrl: string | null;
-  requiresKey: boolean;
+  kind: string;
+  baseUrl?: string;
   model: string;
-  suggestedModel: string | null;
-  models: Array<{ id: string; why?: string; isFree: boolean; free?: boolean | 'unknown' }>;
-  modelsWarning: string | null;
-  keys: EngineKey[];
-  keySummary: {
-    total: number;
-    available: number;
-    active: number;
-    rateLimited: number;
-    invalid: number;
-  };
   active: boolean;
+  requiresKey: boolean;
   removable: boolean;
-}
-
-export interface EngineConnections {
-  keys: EngineKey[];
-  customProviders: Array<{
-    id: number;
-    name: string;
-    baseUrl: string;
-    masked: string | null;
-    model: string;
-    enabled: boolean;
-    providerId: string;
+  keys: Array<{
+    id: string;
+    label: string;
+    masked: string;
+    status: string;
+    used: number;
+    ok: number;
+    coolingDown: boolean;
   }>;
-  summary: Record<string, { total: number; available: number; active: number; rateLimited: number; invalid: number }>;
+  keySummary: { total: number; available: number; rateLimited: number; invalid: number };
+  models: Array<{ id: string; free?: boolean; isFree?: boolean; why?: string }>;
+  modelsWarning?: string;
 }
 
-async function call<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
+async function call(path: string, method = 'GET', body?: unknown): Promise<any> {
   const text = await invoke<string>('engine_request', {
     path,
     method,
     body: body === undefined ? null : JSON.stringify(body),
   });
-  return (text ? JSON.parse(text) : null) as T;
-}
-
-/** False means the engine is not running; the UI says so rather than failing. */
-export function engineAlive(): Promise<boolean> {
-  return invoke<boolean>('engine_alive').catch(() => false);
-}
-
-export function startEngine(path: string): Promise<number> {
-  return invoke<number>('engine_start', { enginePath: path });
-}
-
-/** The default location of the exported schedule, which anchors everything else. */
-export function defaultSchedulePath(): Promise<string> {
-  return invoke<string>('classradar_default_path');
-}
-
-/** Where the engine's bundle is. Resolved in Rust, so the webview never guesses. */
-export function engineBundlePath(): Promise<string> {
-  return invoke<string>('engine_bundle_path');
-}
-
-/** Where the engine keeps its data. */
-export function engineDataDir(): Promise<string> {
-  return invoke<string>('engine_data_dir');
-}
-
-export interface TelegramCredentialInfo {
-  configured: boolean;
-  source: string;
-  apiId: string;
-  apiHash: string;
-  envPath: string;
-}
-
-export const credentials = {
-  info: () => invoke<TelegramCredentialInfo>('classradar_credentials'),
-  save: (apiId: string, apiHash: string) =>
-    invoke<{ ok: boolean; note: string }>('classradar_credentials_save', { apiId, apiHash }),
-};
-
-/**
- * Launch the engine as a plain child process.
- *
- * Used when the engine is not already running, so opening Settings is enough to
- * get it going rather than requiring a second app to be started by hand.
- */
-export async function launchEngine(
-  bundlePath: string,
-  port: number,
-  dataDir: string
-): Promise<void> {
-  await invoke<number>('engine_launch', { enginePath: bundlePath, port, dataDir });
-  // The process needs a moment to bind its port before the first request.
-  for (let i = 0; i < 12; i++) {
-    await new Promise((r) => setTimeout(r, 400));
-    if (await engineAlive()) return;
-  }
-  throw new Error('The engine started but did not answer. Check that its data folder is writable.');
-}
-
-export interface EngineState {
-  mode: string;
-  authenticated: boolean;
-  providerReady: boolean;
-  pendingAnalysis: number;
-  advice: { headline: string; detail: string; action: string; severity: string } | null;
+  return text ? JSON.parse(text) : null;
 }
 
 export const engine = {
-  channels: () => call<unknown[]>('/api/channels', 'GET'),
-  setChannelEnabled: (id: number, enabled: boolean) =>
-    call<unknown>(`/api/channels/${id}`, 'PATCH', { enabled }),
-  syncChannel: (username: string) => call<unknown>('/api/sync', 'POST', { only: username }),
-  syncAll: () => call<unknown>('/api/sync', 'POST', {}),
-  connections: () => call<EngineConnections>('/api/connections', 'GET'),
-  use: (id: string) => call<unknown>('/api/connections/activate', 'POST', { id }),
-  setModel: (id: string, model: string) => call<unknown>(`/api/connections/${encodeURIComponent(id)}`, 'PATCH', { model }),
-  removeConnection: (id: string) =>
-    call<unknown>(`/api/connections/${encodeURIComponent(id)}`, 'DELETE'),
+  state: () => call('/api/state'),
+  channels: () => call('/api/channels'),
+  setChannel: (id: number, enabled: boolean) => call(`/api/channels/${id}`, 'PATCH', { enabled }),
+  channelStats: () => call('/api/channel-stats') as Promise<Record<number, EngineChannelStats>>,
+  /** Fetch new messages. `only` is a channel username, e.g. "RD27T". */
+  sync: (only?: string) => call('/api/sync', 'POST', only ? { only } : {}),
+  /** Read new messages and understand them in one go, when you want to wait. */
+  syncAndUnderstand: (only?: string) => call('/api/sync', 'POST', only ? { only, analyze: true } : { analyze: true }),
+  analyze: () => call('/api/analyze', 'POST', {}),
+  analysis: () => call('/api/analysis'),
+  cancelAnalyze: () => call('/api/analyze/cancel', 'POST', {}),
+  dashboard: () => call('/api/dashboard'),
+  events: () => call('/api/events'),
+  messages: (limit = 60) => call(`/api/messages?limit=${limit}`),
+  tasks: () => call('/api/tasks'),
+  links: () => call('/api/links'),
+  boosterPlan: () => call('/api/booster-plan'),
+
+  /** Re-read the channels and write schedule.json, which is what the app reads. */
+  export: (days = 21) => call(`/api/export?days=${days}&save=1`),
+
+  connections: () => call('/api/connections') as Promise<EngineConnection[]>,
   addConnection: (name: string, baseUrl: string, apiKey: string) =>
-    call<{ ok: boolean; models: unknown[]; suggested: string | null; warning?: string }>(
-      '/api/connections',
-      'POST',
-      { name, baseUrl, apiKey },
-    ),
+    call('/api/connections', 'POST', { name, baseUrl, apiKey }),
+  use: (id: string) => call('/api/connections/activate', 'POST', { id }),
+  setModel: (id: string, model: string) => call(`/api/connections/${id}`, 'PATCH', { model }),
+  tryConnection: (id: string) => call(`/api/connections/${id}/try`, 'POST', {}),
+  refreshModels: (id: string) => call(`/api/connections/${id}/refresh-models`, 'POST', {}),
+  removeConnection: (id: string) => call(`/api/connections/${id}`, 'DELETE'),
+
+  keys: () => call('/api/keys'),
   addKey: (provider: string, key: string, label: string) =>
-    call<{ ok: boolean; id: number; suggestedModel: string | null }>('/api/keys', 'POST', {
-      provider,
-      key,
-      label,
-    }),
-  updateKey: (id: number, patch: Record<string, unknown>) =>
-    call<unknown>(`/api/keys/${id}`, 'PATCH', patch),
-  removeKey: (id: number) => call<unknown>(`/api/keys/${id}`, 'DELETE'),
-  revive: (provider: string) => call<unknown>('/api/keys/revive', 'POST', { provider }),
-  testKeys: (id?: number) =>
-    call<{ results: Array<{ id: number; ok: boolean; error?: string; model?: string }> }>(
-      '/api/keys/test',
-      'POST',
-      id ? { id } : {},
-    ),
-  tryConnection: (id: string) =>
-    call<{ ok: boolean; results: Array<{ ok: boolean; model?: string; error?: string }> }>(
-      `/api/connections/${encodeURIComponent(id)}/try`,
-      'POST',
-      {},
-    ),
-  refreshModels: (id: string) =>
-    call<{ models: unknown[]; suggested: string | null; warning?: string }>(
-      `/api/connections/${encodeURIComponent(id)}/refresh-models`,
-      'POST',
-      {},
-    ),
-  state: () =>
-    call<{
-      mode: string;
-      authenticated: boolean;
-      providerReady: boolean;
-      pendingAnalysis: number;
-      advice: { headline: string; detail: string; action: string; severity: string } | null;
-    }>('/api/state', 'GET'),
-  sync: () => call<unknown>('/api/sync', 'POST', {}),
-  analyse: () => call<unknown>('/api/analyze', 'POST', {}),
-  analysisProgress: () =>
-    call<{
-      running: boolean;
-      total: number;
-      processed: number;
-      ok: number;
-      failed: number;
-      remaining: number;
-      waiting: number;
-      perMinute: number;
-      etaSeconds: number | null;
-    }>('/api/analysis', 'GET'),
-  exportSchedule: (days = 21) => call<{ ok: boolean; file: string; counts: Record<string, number> }>(
-    `/api/export?days=${days}&save=1`,
-    'GET',
-  ),
-  coverage: () =>
-    call<Record<string, { messages: number; understood: number; rulesOnly: number; events: number }>>(
-      '/api/channel-stats',
-      'GET',
-    ),
+    call('/api/keys', 'POST', { provider, key, label }),
+  /** The engine edits a key rather than removing it, so a bad one can be revived. */
+  editKey: (id: string, patch: Record<string, unknown>) => call(`/api/keys/${id}`, 'PATCH', patch),
+  removeKey: (id: string) => call(`/api/keys/${id}`, 'DELETE'),
+  testKeys: () => call('/api/keys/test', 'POST', {}),
+  revive: (provider: string) => call('/api/keys/revive', 'POST', { provider }),
+
+  crosscheck: () => call('/api/crosscheck'),
+  setCrosscheck: (patch: Record<string, unknown>) => call('/api/crosscheck', 'PATCH', patch),
+  runCrosscheck: () => call('/api/crosscheck/run', 'POST', {}),
+
+  settings: () => call('/api/settings'),
+  saveSettings: (patch: Record<string, unknown>) => call('/api/settings', 'PATCH', patch),
+
+  models: (provider: string) => call(`/api/models?provider=${encodeURIComponent(provider)}`),
+
+  telegramMe: () => call('/api/telegram/me'),
+
+  login: { start: () => call('/api/telegram/login/start', 'POST', {}) },
+  loginCode: (phone: string, code: string) => call('/api/telegram/login/code', 'POST', { phone, code }),
+  loginPassword: (password: string) => call('/api/telegram/login/password', 'POST', { password }),
+  loginState: () => call('/api/telegram/login/state'),
+  logout: () => call('/api/telegram/logout', 'POST', {}),
 };
+
+/** Is anything listening for the engine? Never throws — "no" is a normal answer. */
+export async function engineAlive(): Promise<boolean> {
+  try {
+    return await invoke<boolean>('engine_alive');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Telegram API credentials, masked, read from the one file in the one data folder.
+ *
+ * Goes through Rust rather than the engine's API on purpose: it has to work while
+ * the engine is stopped, which is exactly when you need to see whether
+ * credentials are already set.
+ */
+export async function telegramCredentials(): Promise<string> {
+  return invoke<string>('engine_credentials');
+}
+
+/** Write them to the same file. Both blanks clears them. */
+export async function saveTelegramCredentials(apiId: string, apiHash: string): Promise<string> {
+  return invoke<string>('engine_credentials_save', { apiId, apiHash });
+}
+
+/** The one data folder: messages, database, Telegram session, schedule export. */
+export async function engineDataDir(): Promise<string> {
+  return invoke<string>('engine_data_dir');
+}
+
+/** The schedule export, derived from the data folder rather than guessed at. */
+export async function engineSchedulePath(): Promise<string> {
+  return invoke<string>('engine_schedule_path');
+}
+
+/** The runnable engine bundle, resolved in Rust so the webview never hard-codes it. */
+export async function engineBundlePath(): Promise<string> {
+  return invoke<string>('engine_bundle_path');
+}
+
+/** The last thing the engine printed — used to explain a failed start. */
+export async function engineLogTail(): Promise<string> {
+  try {
+    return await invoke<string>('engine_log_tail');
+  } catch {
+    return '';
+  }
+}
+
+/** Where the overlay window sends captured items. */
+export async function focusEmit(payload: unknown): Promise<void> {
+  try {
+    const win = getCurrentWebview();
+    await win.emit('quick-capture', payload);
+  } catch {
+    /* outside Tauri (a plain browser probe), or the window is gone */
+  }
+}
+
+/**
+ * Start the engine and wait until it actually answers.
+ *
+ * Spawning is not the same as starting: the previous version returned a pid and
+ * then reported failure, because the process it launched was the engine's
+ * *library* entry point, which defines an app and exits without binding a port.
+ * So this polls the health endpoint and, if the child dies on the way up,
+ * returns what it printed rather than a guess about the data folder.
+ */
+export async function launchEngine(
+  bundlePath: string,
+  dataDir: string,
+  port: number = ENGINE_PORT
+): Promise<{ pid: number }> {
+  const started = await invoke<number>('engine_launch', {
+    enginePath: bundlePath,
+    port,
+    dataDir,
+  });
+
+  // Boot involves opening the database and warming provider catalogues, so give
+  // it a real window rather than a fixed number of sleeps.
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) {
+    if (await engineAlive()) return { pid: started };
+    await new Promise((r) => setTimeout(r, 500));
+  }
+
+  const log = (await engineLogTail()).trim();
+  const detail = log
+    ? `The last thing it printed was:\n${log.split('\n').slice(-6).join('\n')}`
+    : 'It exited without printing anything. THETODO_DEBUG=1 makes it talk.';
+  throw new Error(`The engine process started but never answered on port ${port}. ${detail}`);
+}

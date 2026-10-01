@@ -171,20 +171,20 @@ fn collapse_quick_capture(app: tauri::AppHandle) -> Result<(), String> {
 #[derive(Clone)]
 pub struct EnginePort(pub u16);
 
-/// Read ClassRadar's exported schedule.
+/// Read the schedule the reading engine exported.
 ///
 /// Done in Rust rather than through the fs plugin on purpose: Tauri v2's fs
 /// scope is deliberately narrow, and widening it to let the webview read a file
-/// in another app's data directory would hand the frontend far more filesystem
-/// access than this feature needs. A command keeps the permission to exactly one
-/// file, with the path validated here.
+/// outside the app's own data would hand the frontend far more filesystem access
+/// than this feature needs. A command keeps the permission to exactly one file,
+/// with the path validated here.
 #[tauri::command]
-fn read_classradar_schedule(export_path: Option<String>) -> Result<String, String> {
+fn read_classradar_schedule(app: tauri::AppHandle, export_path: Option<String>) -> Result<String, String> {
     // An empty path means "wherever it should be", resolved in one place so
     // the webview never has to know.
     let export_path = match export_path {
         Some(p) if !p.trim().is_empty() => p,
-        _ => classradar_default_path(),
+        _ => engine_schedule_path(app),
     };
     let path = std::path::Path::new(&export_path);
 
@@ -196,39 +196,121 @@ fn read_classradar_schedule(export_path: Option<String>) -> Result<String, Strin
         .unwrap_or_default();
     if !name.eq_ignore_ascii_case("schedule.json") {
         return Err(format!(
-            "Refusing to read '{name}': expected a ClassRadar schedule export named schedule.json"
+            "Refusing to read '{name}': expected the schedule export named schedule.json"
         ));
     }
 
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(text),
         Err(e) => Err(format!(
-            "Could not read {export_path}: {e}. Start the reading engine, then read the schedule."
+            "No schedule export at {export_path}: {e}. Read your channels in Settings › \
+             Tuition channels, then try again."
         )),
     }
+}
+
+/// The engine's runnable entry point.
+///
+/// `server.cjs` only *exports* the server so tests can require it without binding
+/// a port; `server-launcher.cjs` is what actually calls `startServer()`. Pointing
+/// the app at the library is why "Start the engine" used to report success and
+/// then nothing would answer — the process exited immediately having bound nothing.
+const ENGINE_ENTRY: &str = "server-launcher.cjs";
+
+/// The data folder name, kept as-is because the history already lives in it.
+const DATA_FOLDER: &str = "ClassRadar/data";
+
+/// Where the reading engine keeps its data.
+///
+/// One folder, deliberately: the messages it has read, its database, the Telegram
+/// session and the schedule export all live together, so there is nothing to keep
+/// in sync and one thing to back up. Resolved here and nowhere else — the
+/// schedule path, the credentials file and the child's `CLASSRADAR_DATA_DIR` are
+/// all derived from this, which is what stops the app and the engine from
+/// disagreeing about where they are.
+#[tauri::command]
+fn engine_data_dir(app: tauri::AppHandle) -> String {
+    // Honour an explicit choice first, so a student can move their history.
+    if let Ok(custom) = std::env::var("THETODO_ENGINE_DATA") {
+        if !custom.trim().is_empty() {
+            return custom;
+        }
+    }
+    default_data_dir(&app)
+}
+
+/// The one location, without needing an app handle, so the child process and the
+/// tests resolve exactly the same folder the app does.
+fn default_data_dir(app: &tauri::AppHandle) -> String {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map(|d| d.parent().map(|p| p.to_path_buf()).unwrap_or(d))
+        .unwrap_or_default();
+    base.join(DATA_FOLDER).to_string_lossy().to_string()
+}
+
+/// The schedule export, derived from the data folder rather than guessed at
+/// separately. Two independent implementations of "where is the file" is how the
+/// app and the engine end up looking in different places.
+#[tauri::command]
+fn engine_schedule_path(app: tauri::AppHandle) -> String {
+    std::path::Path::new(&engine_data_dir(app))
+        .join("schedule.json")
+        .to_string_lossy()
+        .to_string()
 }
 
 /// Launch the engine as a plain child process.
 ///
 /// A Tauri sidecar needs a bundled binary per platform, which is not built yet.
-/// Spawning the Node bundle directly does the same job for a student running
-/// this on their own machine, which is the only case that matters today, and it
-/// keeps the failure message specific when Node is not installed.
+/// Spawning the Node bundle directly does the same job for a student running this
+/// on their own machine, which is the only case that matters today, and it keeps
+/// the failure message specific when Node is not installed.
+///
+/// Output goes to `engine.log` in the data folder rather than to null: when the
+/// engine dies on startup the only honest thing to do is say what it printed,
+/// instead of reporting a pid and leaving the student to guess.
 #[tauri::command]
 fn engine_launch(engine_path: String, port: u16, data_dir: String) -> Result<u32, String> {
     use std::process::{Command, Stdio};
 
-    if !std::path::Path::new(&engine_path).exists() {
+    let entry = std::path::Path::new(&engine_path);
+    if !entry.exists() {
         return Err(format!("No engine at {engine_path}"));
     }
+    if entry.file_name().and_then(|n| n.to_str()) != Some(ENGINE_ENTRY) {
+        return Err(format!(
+            "Refusing to launch {engine_path}: the runnable engine is {ENGINE_ENTRY}, and \
+             server.cjs is a library that exits without starting anything."
+        ));
+    }
+
+    // Make sure the data folder exists before the child inherits it, so a missing
+    // parent is reported as a clear permission problem instead of a stack trace
+    // from inside the engine.
+    if let Err(e) = std::fs::create_dir_all(&data_dir) {
+        return Err(format!(
+            "The data folder {} could not be created: {e}. Pick a different folder in \
+             Settings › Tuition channels.",
+            data_dir
+        ));
+    }
+
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::path::Path::new(&data_dir).join("engine.log"))
+        .map_err(|e| format!("Could not open the engine log in {data_dir}: {e}"))?;
+    let log_err = log.try_clone().map_err(|e| e.to_string())?;
 
     let child = Command::new("node")
-        .arg(&engine_path)
+        .arg(&entry)
         .env("CLASSRADAR_PORT", port.to_string())
         .env("CLASSRADAR_DATA_DIR", &data_dir)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(log_err))
         .spawn()
         .map_err(|e| {
             format!(
@@ -239,25 +321,42 @@ fn engine_launch(engine_path: String, port: u16, data_dir: String) -> Result<u32
     Ok(child.id())
 }
 
+/// The tail of the engine log, so a failed start can say what went wrong.
+#[tauri::command]
+fn engine_log_tail(app: tauri::AppHandle) -> String {
+    let path = std::path::Path::new(&engine_data_dir(app)).join("engine.log");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let start = lines.len().saturating_sub(20);
+    lines[start..].join("\n")
+}
+
 /// Where the reading engine's bundle is.
 ///
 /// The engine is part of this project, so it ships beside the app rather than in
 /// a separate install. In a bundle that is the resource directory; in
-/// `tauri dev` it is the working directory. Resolving it here rather than in
-/// the webview means one place knows, and the frontend never hard-codes a path.
+/// `tauri dev` it is the working directory. Resolving it here rather than in the
+/// webview means one place knows, and the frontend never hard-codes a path.
 #[tauri::command]
 fn engine_bundle_path(app: tauri::AppHandle) -> Result<String, String> {
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
 
     // Bundled: resources are resolved relative to the executable.
     if let Ok(dir) = app.path().resource_dir() {
-        candidates.push(dir.join("engine").join("dist").join("server.cjs"));
-        candidates.push(dir.join("server.cjs"));
+        candidates.push(dir.join("engine").join("dist").join(ENGINE_ENTRY));
+        candidates.push(dir.join(ENGINE_ENTRY));
     }
-    // Development: the project root is the working directory.
+    // Development: the working directory is the project root or src-tauri.
     if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("engine").join("dist").join("server.cjs"));
-        candidates.push(cwd.join("..").join("engine").join("dist").join("server.cjs"));
+        candidates.push(cwd.join("engine").join("dist").join(ENGINE_ENTRY));
+        candidates.push(cwd.join("..").join("engine").join("dist").join(ENGINE_ENTRY));
+        candidates.push(
+            cwd.join("..")
+                .join("..")
+                .join("engine")
+                .join("dist")
+                .join(ENGINE_ENTRY),
+        );
     }
 
     for c in &candidates {
@@ -275,39 +374,7 @@ fn engine_bundle_path(app: tauri::AppHandle) -> Result<String, String> {
     ))
 }
 
-/// Where the reading engine keeps its data.
-///
-/// One folder, deliberately: the messages it has read, its database, and the
-/// Telegram session all live together, so there is nothing to keep in sync and
-/// one thing to back up. It is `<APPDATA>/ClassRadar/data` because that is where
-/// the history already is — moving it again would mean re-reading channels and
-/// re-authenticating Telegram for no gain.
-#[tauri::command]
-fn engine_data_dir(app: tauri::AppHandle) -> String {
-    // Honour an explicit choice first.
-    if let Ok(custom) = std::env::var("THETODO_ENGINE_DATA") {
-        if !custom.trim().is_empty() {
-            return custom;
-        }
-    }
-    let base = app
-        .path()
-        .app_data_dir()
-        .map(|d| d.parent().map(|p| p.to_path_buf()).unwrap_or(d))
-        .unwrap_or_default();
-    base.join("ClassRadar").join("data").to_string_lossy().to_string()
-}
-
-/// Where ClassRadar is expected to live, so the default path is not a guess.
-#[tauri::command]
-fn classradar_default_path() -> String {
-    let base = std::env::var("APPDATA")
-        .or_else(|_| std::env::var("HOME").map_err(|_| "?").map(|h| h.to_string()))
-        .unwrap_or_default();
-    format!("{base}/ClassRadar/data/schedule.json")
-}
-
-/// Talk to the reading engine (ClassRadar) from Rust.
+/// Talk to the reading engine from Rust.
 ///
 /// The engine stays a separate process on its own port. Forwarding through a
 /// command keeps the URL and the port in one place, means the webview never
@@ -320,12 +387,20 @@ async fn engine_request(
     method: String,
     body: Option<String>,
 ) -> Result<String, String> {
-    if path.starts_with('/') || path.contains("..") {
-        return Err("Bad engine path".to_string());
+    // The frontend writes routes as they read in the API docs ("/api/state"), so
+    // a leading slash is the normal case, not an attack. What must be impossible
+    // is escaping /api or walking up the tree, so the path is normalised to a
+    // bare "api/..." and then checked against exactly that.
+    let route = path.trim().trim_start_matches('/');
+    if route.is_empty() || route.contains("..") || route.contains('\\') {
+        return Err(format!("Refusing to proxy '{path}': only /api/* routes are allowed."));
+    }
+    if !route.starts_with("api/") {
+        return Err(format!("Refusing to proxy '{path}': only /api/* routes are allowed."));
     }
 
     let client = reqwest::Client::new();
-    let url = format!("http://127.0.0.1:{}{}", state.0, path);
+    let url = format!("http://127.0.0.1:{}/{}", state.0, route);
     let m = reqwest::Method::from_bytes(method.to_uppercase().as_bytes())
         .map_err(|e| format!("Bad method: {e}"))?;
 
@@ -360,60 +435,35 @@ async fn engine_alive(state: tauri::State<'_, EnginePort>) -> Result<bool, Strin
         .unwrap_or(false))
 }
 
-/// Start the engine as a child process, so the student does not have to run a
-/// second app by hand. The path is where the engine's bundle lives.
-#[tauri::command]
-async fn engine_start(app: tauri::AppHandle, engine_path: String) -> Result<u32, String> {
-    let sidecar = tauri_plugin_shell::ShellExt::shell(&app)
-        .sidecar("classradar-engine")
-        .map_err(|e| {
-            format!(
-                "The engine sidecar is not bundled with this build ({e}). Run it yourself, or use \
-                 a path in Settings."
-            )
-        })?;
-    let (mut rx, _child) = sidecar
-        .spawn()
-        .map_err(|e| format!("Could not start the engine from {engine_path}: {e}"))?;
-    // Reading one event confirms the process is actually up, rather than
-    // returning a pid for something that immediately died.
-    let _ = rx.recv().await;
-    Ok(0)
-}
-
 /// Telegram API credentials, masked.
 ///
-/// Stored in the app's own data so the settings screen can show at a glance
-/// whether they are set, and where they came from, without ever echoing the
-/// real values.
+/// One file, in the one data folder, which the engine reads on its next
+/// connection. The environment still wins so a developer can override without
+/// touching anything, and the app can set them while the engine is down.
 #[tauri::command]
-fn classradar_credentials(app: tauri::AppHandle) -> Result<String, String> {
-    let from_env = std::env::var("TG_API_ID").unwrap_or_default();
-    let from_settings = app
-        .path()
-        .app_data_dir()
-        .ok()
-        .map(|d| d.join("engine").join("credentials.json"))
-        .filter(|p| p.exists());
+fn engine_credentials(app: tauri::AppHandle) -> Result<String, String> {
+    let file = std::path::Path::new(&engine_data_dir(app)).join("telegram-credentials.json");
+    let from_settings = if file.exists() {
+        Some(std::fs::read_to_string(&file).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
 
     let mask = |s: &str| -> String {
         let t = s.trim();
+        if t.is_empty() {
+            return String::new();
+        }
         if t.len() <= 10 {
-            format!("{}…", &t[..t.len().min(3)])
+            format!("{t}…")
         } else {
             format!("{}…{}", &t[..5], &t[t.len() - 4..])
         }
     };
 
-    let (source, id, hash): (&str, String, String) = if !from_env.is_empty() {
-        (
-            "environment",
-            from_env.clone(),
-            std::env::var("TG_API_HASH").unwrap_or_default(),
-        )
-    } else if let Some(p) = from_settings {
-        let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
-        let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let (source, id, hash): (&str, String, String) = if let Some(text) = &from_settings {
+        let v: serde_json::Value = serde_json::from_str(text)
+            .map_err(|e| format!("telegram-credentials.json is not valid JSON: {e}"))?;
         (
             "settings",
             v.get("apiId")
@@ -425,6 +475,12 @@ fn classradar_credentials(app: tauri::AppHandle) -> Result<String, String> {
                 .unwrap_or("")
                 .to_string(),
         )
+    } else if !std::env::var("TG_API_ID").unwrap_or_default().is_empty() {
+        (
+            "environment",
+            std::env::var("TG_API_ID").unwrap_or_default(),
+            std::env::var("TG_API_HASH").unwrap_or_default(),
+        )
     } else {
         ("none", String::new(), String::new())
     };
@@ -432,39 +488,44 @@ fn classradar_credentials(app: tauri::AppHandle) -> Result<String, String> {
     Ok(serde_json::json!({
         "configured": !id.is_empty(),
         "source": source,
-        "apiId": if id.is_empty() { String::new() } else { mask(&id) },
-        "apiHash": if hash.is_empty() { String::new() } else { mask(&hash) },
-        "envPath": std::env::var("APPDATA")
-            .map(|a| format!("{a}\\thetodo\\.env"))
-            .unwrap_or_else(|_| ".env".to_string()),
+        "apiId": mask(&id),
+        "apiHash": mask(&hash),
+        "file": file.to_string_lossy(),
     })
     .to_string())
 }
 
 /// Save Telegram API credentials for the reading engine to use on next launch.
 #[tauri::command]
-fn classradar_credentials_save(
-    app: tauri::AppHandle,
-    api_id: String,
-    api_hash: String,
-) -> Result<String, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("engine");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let body = serde_json::json!({
-        "apiId": api_id.trim(),
-        "apiHash": api_hash.trim(),
-    });
+fn engine_credentials_save(app: tauri::AppHandle, api_id: String, api_hash: String) -> Result<String, String> {
+    let dir = engine_data_dir(app);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {dir}: {e}"))?;
+
+    let api_id = api_id.trim().to_string();
+    let api_hash = api_hash.trim().to_string();
+
+    // Clearing both is a legitimate state — the student removes them rather than
+    // leaving a stale key that no longer works.
+    if api_id.is_empty() && api_hash.is_empty() {
+        let path = std::path::Path::new(&dir).join("telegram-credentials.json");
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|e| format!("Could not clear {path:?}: {e}"))?;
+        }
+        return Ok("Cleared. The engine will not sign in to Telegram until you add them again.".into());
+    }
+
+    if api_id.is_empty() || api_hash.is_empty() {
+        return Err("Both the API ID and the API hash are needed. Get them from my.telegram.org.".into());
+    }
+
+    let body = serde_json::json!({ "apiId": api_id, "apiHash": api_hash });
     std::fs::write(
-        dir.join("credentials.json"),
+        std::path::Path::new(&dir).join("telegram-credentials.json"),
         body.to_string(),
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| format!("Could not write the credentials: {e}"))?;
 
-    Ok("Saved. Restart ClassRadar for the reading engine to pick these up.".to_string())
+    Ok("Saved. The engine picks these up the next time it connects.".into())
 }
 
 fn main() {
@@ -501,15 +562,15 @@ fn main() {
             expand_quick_capture,
             collapse_quick_capture,
             read_classradar_schedule,
-            classradar_default_path,
             engine_bundle_path,
             engine_data_dir,
+            engine_schedule_path,
+            engine_log_tail,
             engine_request,
             engine_alive,
-            engine_start,
             engine_launch,
-            classradar_credentials,
-            classradar_credentials_save
+            engine_credentials,
+            engine_credentials_save
         ])
         .manage(EnginePort(std::env::var("CLASSRADAR_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(5188)))
         .run(tauri::generate_context!())

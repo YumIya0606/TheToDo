@@ -187,3 +187,83 @@ export async function saveBackupToDisk(jsonString: string): Promise<SaveMethod> 
     return 'browser';
   }
 }
+
+/**
+ * Export everything, and say plainly where it went.
+ *
+ * The caller wants a sentence for the screen, not a boolean, because "saved" and
+ * "downloaded to your browser" are different outcomes and the student needs to
+ * know which happened to put the file somewhere they can find.
+ */
+export async function exportBackup(): Promise<string> {
+  const data = await collectBackupData();
+  const json = JSON.stringify(data, null, 2);
+  const method = await saveBackupToDisk(json);
+
+  if (method === 'cancelled') return 'Export cancelled.';
+  if (method === 'tauri') {
+    const counts = countItems(data);
+    return `Backup saved${counts ? ` · ${counts}` : ''}.`;
+  }
+  return 'Native save was unavailable, so the backup went to your browser downloads.';
+}
+
+/** A short "so many of what" line, so a backup says what it actually contains. */
+function countItems(data: BackupData): string {
+  const listIn = (envelope: unknown, field: string): number => {
+    if (Array.isArray(envelope)) return envelope.length;
+    if (envelope && typeof envelope === 'object') {
+      const state = (envelope as { state?: Record<string, unknown> }).state;
+      if (state && Array.isArray(state[field])) return (state[field] as unknown[]).length;
+    }
+    return 0;
+  };
+  const tasks = listIn(data.tasks, 'tasks');
+  const notes = listIn(data.notes, 'notes');
+  const diary = listIn(data.diary, 'entries');
+  return [
+    tasks ? `${tasks} task${tasks === 1 ? '' : 's'}` : null,
+    notes ? `${notes} note${notes === 1 ? '' : 's'}` : null,
+    diary ? `${diary} diary entr${diary === 1 ? 'y' : 'ies'}` : null,
+    'planner, boosters and study history',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/**
+ * Pick a backup file and put it back.
+ *
+ * Returns false when the student cancels, so the caller can stay quiet rather
+ * than reporting a failure they caused on purpose.
+ */
+export async function pickAndRestore(): Promise<boolean> {
+  const dialog = await import('@tauri-apps/plugin-dialog');
+  const fs = await import('@tauri-apps/plugin-fs');
+
+  const filePath = await dialog.open({
+    title: 'Choose a backup',
+    multiple: false,
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (!filePath) return false;
+
+  const text = await fs.readTextFile(filePath);
+  let parsed: Partial<BackupData>;
+  try {
+    parsed = JSON.parse(text) as Partial<BackupData>;
+  } catch {
+    throw new Error('That file is not a TheToDo backup — it is not valid JSON.');
+  }
+  if (!parsed || typeof parsed !== 'object' || !('version' in parsed)) {
+    throw new Error('That JSON file is not a TheToDo backup: it has no version marker.');
+  }
+
+  const restored = restoreBackupData(parsed);
+  if (restored.length === 0) {
+    throw new Error('That backup contained nothing this app recognises.');
+  }
+  // Reload so every store rehydrates from what was just written.
+  setTimeout(() => window.location.reload(), 400);
+  return true;
+}

@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import path from "node:path";
 import fs from "node:fs";
-import { APP_ROOT, quietenEngine } from "./paths.js";
+import { CREDENTIALS_FILE, quietenEngine } from "./paths.js";
 // Before anything else can log, so the MTProto client's startup banner does not
 // end up in a log nobody is reading.
 quietenEngine();
@@ -60,9 +60,29 @@ import { cancelAnalysis, isAnalysisRunning, analysisProgress } from "./pipeline/
 
 /** Never echo a whole key back to the browser. */
 function maskKey(k: string): string {
-  const s = k.trim();
+  const s = (k ?? '').trim();
+  if (!s) return "";
   if (s.length <= 10) return s.slice(0, 3) + "…";
   return `${s.slice(0, 5)}…${s.slice(-4)}`;
+}
+
+/**
+ * Read the shared credentials file, tolerating a missing or damaged one.
+ *
+ * A student hand-editing this file should get a clear "not set" rather than a
+ * crash on startup, and the rest of the engine carries on working.
+ */
+function readCredentialsFile(): { apiId: string; apiHash: string } {
+  try {
+    if (!fs.existsSync(CREDENTIALS_FILE)) return { apiId: "", apiHash: "" };
+    const raw = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, "utf8")) as Record<string, unknown>;
+    return {
+      apiId: raw.apiId ? String(raw.apiId) : "",
+      apiHash: raw.apiHash ? String(raw.apiHash) : "",
+    };
+  } catch {
+    return { apiId: "", apiHash: "" };
+  }
 }
 
 /**
@@ -955,29 +975,66 @@ app.post("/api/connections/:id/try", async (req, res) => {
 /* ------------------------------------------------- Telegram credentials */
 
 /**
- * Telegram API credentials can come from the environment or be set here. The
- * settings form writes to the database; the env file still wins when both are
- * present, which is the behaviour someone who configured .env expects.
+ * Telegram API credentials, in one place.
+ *
+ * They used to live in three spots — the environment, a file the app wrote, and
+ * a row in the settings table — and the two programs disagreed about which was
+ * authoritative, so credentials entered in the app were not always the ones used.
+ * `telegram-credentials.json` in the one data folder is now the single source,
+ * written by whichever side the student happens to be using. The database row is
+ * still read for anyone who set it before this change, and the environment still
+ * wins over both, which is what someone who configured .env expects.
  */
 app.get("/api/telegram-credentials", (_req, res) => {
-  const fromEnv = Boolean(MTP_CONFIGURED);
+  const file = readCredentialsFile();
+  const id = file.apiId || getSetting("tg.apiId", "");
+  const hash = file.apiHash || getSetting("tg.apiHash", "");
+  const fromEnv = Boolean(process.env.TG_API_ID && process.env.TG_API_HASH);
   res.json({
-    configured: fromEnv || (getSetting("tg.apiId", "") !== "" && getSetting("tg.apiHash", "") !== ""),
-    source: fromEnv ? "environment" : getSetting("tg.apiId", "") ? "settings" : "none",
-    apiId: fromEnv ? maskKey(String(process.env.TG_API_ID ?? "")) : maskKey(getSetting("tg.apiId", "")),
-    apiHash: fromEnv
-      ? maskKey(String(process.env.TG_API_HASH ?? ""))
-      : maskKey(getSetting("tg.apiHash", "")),
-    envPath: path.join(APP_ROOT, ".env"),
+    configured: fromEnv || Boolean(id && hash),
+    source: fromEnv ? "environment" : file.apiId ? "settings file" : id ? "database" : "none",
+    apiId: fromEnv ? maskKey(String(process.env.TG_API_ID)) : maskKey(id),
+    apiHash: fromEnv ? maskKey(String(process.env.TG_API_HASH)) : maskKey(hash),
+    file: CREDENTIALS_FILE,
   });
 });
 
 app.patch("/api/telegram-credentials", (req, res) => {
-  const apiId = req.body?.apiId !== undefined ? String(req.body.apiId).trim() : null;
-  const apiHash = req.body?.apiHash !== undefined ? String(req.body.apiHash).trim() : null;
-  if (apiId !== null) setSetting("tg.apiId", apiId);
-  if (apiHash !== null) setSetting("tg.apiHash", apiHash);
-  res.json({ ok: true, note: "Restart TheToDo for new credentials to take effect." });
+  const current = readCredentialsFile();
+  const apiId = req.body?.apiId !== undefined ? String(req.body.apiId).trim() : current.apiId;
+  const apiHash = req.body?.apiHash !== undefined ? String(req.body.apiHash).trim() : current.apiHash;
+
+  // Clearing both is a real state, not an error: the student removed them.
+  if (!apiId && !apiHash) {
+    try {
+      if (fs.existsSync(CREDENTIALS_FILE)) fs.unlinkSync(CREDENTIALS_FILE);
+      setSetting("tg.apiId", "");
+      setSetting("tg.apiHash", "");
+    } catch (e) {
+      res.status(500).json({ error: `Could not clear the credentials: ${(e as Error).message}` });
+      return;
+    }
+    res.json({ ok: true, note: "Cleared. Telegram will not sign in until you add them again." });
+    return;
+  }
+
+  if (!apiId || !apiHash) {
+    res.status(400).json({
+      error: "Both the API ID and the API hash are needed. Get them from my.telegram.org.",
+    });
+    return;
+  }
+
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(CREDENTIALS_FILE, JSON.stringify({ apiId, apiHash }, null, 2), "utf8");
+    setSetting("tg.apiId", apiId);
+    setSetting("tg.apiHash", apiHash);
+  } catch (e) {
+    res.status(500).json({ error: `Could not write ${CREDENTIALS_FILE}: ${(e as Error).message}` });
+    return;
+  }
+  res.json({ ok: true, note: "Saved. The engine picks these up the next time it connects." });
 });
 
 /* ------------------------------------------------------------- key pool */

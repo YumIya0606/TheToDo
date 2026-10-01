@@ -39,12 +39,31 @@ export interface Task {
    *
    * A class is not a task. Your timetable lives in the planner as a recurring
    * commitment; what a class creates is dated work — "attempt Paper 02", "watch
-   * EP 307" — and that is what belongs here. Marking the origin lets the list
-   * show the two apart, so a week of classes never reads as a week of chores.
+   * EP 307" — and that is what belongs here. Marking the origin lets the list show
+   * the two apart, so a week of classes never reads as a week of chores.
    */
   origin?: 'manual' | 'class';
-  /** The class this work belongs to, so context travels with the task. */
+  /** The class this work belongs to, as the channel named it. */
   relatedClass?: string;
+  /**
+   * The planner commitment this work belongs to, when one could be matched.
+   *
+   * This is the link that keeps the two halves of the app from drifting: the
+   * recurring class lives in the timetable, and this dated task points back at it
+   * so the student can see which Thursday it came from without retyping it.
+   */
+  relatedClassId?: string;
+  /** The date of the class itself, which may differ from when the work is due. */
+  classDate?: string;
+  /**
+   * A stable key for the reading this came from, so a postponed paper *moves*
+   * rather than arriving twice.
+   *
+   * Teachers move classes and papers constantly. Without this, a task imported
+   * before a postponement and re-imported after it would sit alongside its own
+   * replacement, and the student would attempt the same paper twice.
+   */
+  autoSource?: string;
   createdAt: string;
   updatedAt: string;
 }

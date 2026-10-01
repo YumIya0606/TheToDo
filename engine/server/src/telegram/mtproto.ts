@@ -5,26 +5,23 @@ import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "../db/index.js";
 import { getSetting } from "../db/index.js";
+import { CREDENTIALS_FILE } from "../paths.js";
 import type { ScrapedMessage } from "./webpreview.js";
 import { extractLinks } from "./links.js";
 
 const SESSION_FILE = path.join(DATA_DIR, "telegram.session");
 
 /**
- * Credentials come from the environment when set, otherwise from the app's own
- * settings, so a student can configure this from the interface without editing
- * a file and restarting into a build step.
- */
-/**
- * Credentials come from the environment when set, otherwise from the file the
- * desktop app writes, so choosing them in Settings is enough and no .env edit is
- * needed.
+ * Credentials come from the environment when set, otherwise from the one file
+ * the app's Settings screen writes, in the one data folder — so choosing them
+ * in the app is genuinely enough, with no .env edit and no restart into a build
+ * step. The two sides share the filename deliberately: they used to disagree,
+ * which meant credentials saved in Settings were never read by the engine.
  */
 function savedCredentials(): { id: string; hash: string } {
-  const candidates = [
-    process.env.CLASSRADAR_CREDENTIALS,
-    path.join(DATA_DIR, 'credentials.json'),
-  ].filter(Boolean) as string[];
+  const candidates = [process.env.CLASSRADAR_CREDENTIALS, CREDENTIALS_FILE].filter(
+    Boolean
+  ) as string[];
   for (const file of candidates) {
     try {
       if (!fs.existsSync(file)) continue;
@@ -37,12 +34,35 @@ function savedCredentials(): { id: string; hash: string } {
   return { id: '', hash: '' };
 }
 
-const saved = savedCredentials();
-const API_ID = Number(process.env.TG_API_ID ?? saved.id ?? 0);
-const API_HASH =
-  (process.env.TG_API_HASH as string) || saved.hash || (getSetting('tg.apiHash', '') as string) || '';
+/**
+ * Resolve the credentials, in one place, so a half-configured state is impossible.
+ *
+ * Order: environment, then the shared file the app's Settings writes, then the
+ * database row kept for anyone who set them before the file existed. The earlier
+ * version applied the database fallback to the hash but not to the id, so a
+ * student with credentials already stored was told "not configured" and could
+ * not sign in — with a hash sitting right there in the database.
+ */
+function resolveCredentials(): { id: number; hash: string; source: string } {
+  const file = savedCredentials();
+  const dbId = String(getSetting('tg.apiId', '') || '');
+  const dbHash = String(getSetting('tg.apiHash', '') || '');
+
+  const envId = String(process.env.TG_API_ID ?? '').trim();
+  const envHash = String(process.env.TG_API_HASH ?? '').trim();
+
+  if (envId && envHash) return { id: Number(envId), hash: envHash, source: 'environment' };
+  if (file.id && file.hash) return { id: Number(file.id), hash: file.hash, source: 'settings file' };
+  if (dbId && dbHash) return { id: Number(dbId), hash: dbHash, source: 'database' };
+  return { id: 0, hash: '', source: 'none' };
+}
+
+const creds = resolveCredentials();
+const API_ID = Number.isFinite(creds.id) ? creds.id : 0;
+const API_HASH = creds.hash;
 
 export const MTP_CONFIGURED = Boolean(API_ID && API_HASH);
+export const MTP_CREDENTIAL_SOURCE = creds.source;
 export const SESSION_PATH = SESSION_FILE;
 export const PHONE_NUMBER_REQUIRED = "PHONE_NUMBER_REQUIRED";
 export const API_CREDENTIALS_REQUIRED = "API_CREDENTIALS_REQUIRED";

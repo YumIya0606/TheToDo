@@ -11,8 +11,9 @@ import {
   Radio,
   RefreshCw,
   Send,
+  Sparkles,
 } from 'lucide-react';
-import { engine, engineAlive, type EngineState } from '@/lib/engine';
+import { engine, engineAlive, type EngineChannelStats, type EngineState } from '@/lib/engine';
 import { cn } from '@/lib/utils';
 
 interface EngineChannel {
@@ -29,17 +30,16 @@ interface EngineChannel {
   member_count: number | null;
 }
 
-interface Stats {
-  id: number;
-  messages: number;
-  understood: number;
-  rulesOnly: number;
-  events: number;
-  links: number;
-}
+type Stats = EngineChannelStats;
 
 /** The reading channels, with what has actually been read from each. */
-export function ChannelsPanel({ onChanged }: { onChanged: () => void }) {
+export function ChannelsPanel({
+  onChanged,
+  onOpenSettings,
+}: {
+  onChanged: () => void;
+  onOpenSettings?: () => void;
+}) {
   const [alive, setAlive] = useState<boolean | null>(null);
   const [channels, setChannels] = useState<EngineChannel[]>([]);
   const [stats, setStats] = useState<Record<number, Stats>>({});
@@ -53,7 +53,7 @@ export function ChannelsPanel({ onChanged }: { onChanged: () => void }) {
       return;
     }
     try {
-      const [c, s, st] = await Promise.all([engine.channels(), engine.coverage(), engine.state()]);
+      const [c, s, st] = await Promise.all([engine.channels(), engine.channelStats(), engine.state()]);
       setChannels(c as unknown as EngineChannel[]);
       setStats(s as unknown as Record<number, Stats>);
       setState(st);
@@ -72,15 +72,19 @@ export function ChannelsPanel({ onChanged }: { onChanged: () => void }) {
     return (
       <p className="text-[12px] text-slate-500 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2.5">
         Channel coverage appears once the reading engine is running. Start it from{' '}
-        <span className="text-cyan-300">API keys &amp; connections</span> above.
+        <button
+          onClick={onOpenSettings}
+          className="text-cyan-300 hover:underline underline-offset-2"
+        >
+          Settings › Tuition channels
+        </button>
+        .
       </p>
     );
   }
 
   if (!channels.length) {
-    return (
-      <div className="h-20 panel shimmer relative overflow-hidden rounded-xl" />
-    );
+    return <div className="h-20 panel shimmer relative overflow-hidden rounded-xl" />;
   }
 
   const totals = channels.reduce(
@@ -100,7 +104,7 @@ export function ChannelsPanel({ onChanged }: { onChanged: () => void }) {
     setBusy(`t${c.id}`);
     setChannels((prev) => prev.map((x) => (x.id === c.id ? { ...x, enabled: enabled ? 1 : 0 } : x)));
     try {
-      await engine.setChannelEnabled(c.id, enabled);
+      await engine.setChannel(c.id, enabled);
       await load();
       onChanged();
     } catch (e) {
@@ -115,10 +119,10 @@ export function ChannelsPanel({ onChanged }: { onChanged: () => void }) {
     setBusy(`s${c.id}`);
     setMsg(null);
     try {
-      await engine.syncChannel(c.username);
+      await engine.sync(c.username);
       await load();
       onChanged();
-      setMsg({ tone: 'ok', text: `Read @${c.username} from its newest message back.` });
+      setMsg({ tone: 'ok', text: `@${c.username} fetched. Use Understand to turn it into classes and tasks.` });
     } catch (e) {
       setMsg({ tone: 'bad', text: (e as Error).message });
     } finally {
@@ -154,13 +158,20 @@ export function ChannelsPanel({ onChanged }: { onChanged: () => void }) {
           />
         </div>
         <span className="text-[10.5px] text-slate-500 tabular-nums">{pct}% read</span>
+        {typeof state?.pendingAnalysis === 'number' && state.pendingAnalysis > 0 && (
+          <span className="text-[10.5px] text-amber-300/90 tabular-nums">
+            {state.pendingAnalysis} not yet understood
+          </span>
+        )}
         <button
           onClick={async () => {
             setBusy('all');
+            setMsg(null);
             try {
-              await engine.syncAll();
+              await engine.sync();
               await load();
               onChanged();
+              setMsg({ tone: 'ok', text: 'Fetched every enabled channel.' });
             } catch (e) {
               setMsg({ tone: 'bad', text: (e as Error).message });
             } finally {
@@ -172,7 +183,30 @@ export function ChannelsPanel({ onChanged }: { onChanged: () => void }) {
                      font-medium border border-white/10 hover:bg-white/10 transition-colors disabled:opacity-50"
         >
           <RefreshCw className={cn('h-3.5 w-3.5', busy === 'all' && 'animate-spin')} />
-          Read all
+          Fetch new
+        </button>
+        <button
+          onClick={async () => {
+            setBusy('understand');
+            setMsg(null);
+            try {
+              await engine.analyze();
+              setMsg({
+                tone: 'ok',
+                text: 'Understanding started. It runs in the background and can take a few minutes on a free tier.',
+              });
+            } catch (e) {
+              setMsg({ tone: 'bad', text: (e as Error).message });
+            } finally {
+              setBusy(null);
+            }
+          }}
+          disabled={busy === 'understand'}
+          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 text-[11px]
+                     font-medium border border-cyan-500/30 hover:bg-cyan-500/25 transition-colors disabled:opacity-50"
+        >
+          <Sparkles className={cn('h-3.5 w-3.5', busy === 'understand' && 'animate-pulse')} />
+          Understand
         </button>
       </div>
 

@@ -214,15 +214,27 @@ export interface SubjectAllocation {
 
 /**
  * Split the day's study budget across enabled subjects.
+ *
+ * The budget is the free time multiplied by the study intensity, and it is the
+ * one number the whole planner is built around: it is today's goal, it is what
+ * the progress bar measures against, and it is what the per-subject minutes add
+ * up to. Keeping it derived rather than typed in is deliberate — a manual goal
+ * box sat next to this and always disagreed with the bar below it, because the
+ * two were computed from different things.
+ *
  * Base split is equal; weak subjects take a double share.
  */
+export function studyBudget(freeMin: number, studyRatio: number): number {
+  return Math.max(0, Math.round(freeMin * studyRatio));
+}
+
 export function allocateSubjects(
   freeMin: number,
   enabled: string[],
   weak: string[],
   studyRatio: number
 ): SubjectAllocation[] {
-  const budget = Math.round(freeMin * studyRatio);
+  const budget = studyBudget(freeMin, studyRatio);
   const weights = enabled.map((s) => (weak.includes(s) ? WEAK_WEIGHT : 1));
   const total = weights.reduce((a, b) => a + b, 0) || 1;
   return enabled.map((name, i) => ({

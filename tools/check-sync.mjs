@@ -161,6 +161,162 @@ if (grid) {
   );
 }
 
+/* ------------------------------------- 7. how the two halves find each other */
+
+/**
+ * The engine bundle.
+ *
+ * The engine builds two files: `server.cjs`, which only *exports* the app so tests
+ * can require it without binding a port, and `server-launcher.cjs`, which is what
+ * actually calls `startServer()`. The desktop shell has to launch the second one.
+ *
+ * It used to launch the first, which exited immediately having bound nothing —
+ * and the button reported that it had started the engine, because spawning a
+ * process and starting a server are not the same thing. Nothing else in the
+ * project would have caught it, so it is checked here.
+ */
+const rustMain = read(path.join(ROOT, 'src-tauri', 'src', 'main.rs'));
+const engineBuild = read(path.join(ROOT, 'engine', 'build.mjs'));
+if (rustMain && engineBuild) {
+  const entry = rustMain.match(/const ENGINE_ENTRY: &str = "([^"]+)"/)?.[1] ?? null;
+  add('the app names the engine entry point', entry !== null, 'ENGINE_ENTRY is not declared');
+  if (entry) {
+    add(
+      'the app launches the engine launcher, not the library',
+      entry === 'server-launcher.cjs',
+      `launches ${entry}, which exports the app and exits without listening`
+    );
+    add(
+      'the build produces the file the app launches',
+      new RegExp(`["'\`]?${entry}["'\`?]`).test(engineBuild),
+      `engine/build.mjs does not emit ${entry}`
+    );
+  }
+  add(
+    'no sidecar is referenced as the launch path',
+    !/sidecar\("classradar-engine"\)/.test(rustMain),
+    'the sidecar is not bundled, so this can only fail'
+  );
+}
+
+/**
+ * One data folder.
+ *
+ * The engine used to fall back to `<engine>/data` when the app did not tell it
+ * where to look, which created a second database and a second Telegram session:
+ * one live, one dead, and nothing on screen to say which. Now the fallback has to
+ * be the same folder the app resolves, or this check fails.
+ */
+const enginePaths = read(path.join(ENGINE_ROOT, 'server', 'src', 'paths.ts'));
+if (enginePaths && rustMain) {
+  const dataFolder = rustMain.match(/const DATA_FOLDER: &str = "([^"]+)"/)?.[1] ?? null;
+  add('the data folder is declared once, in Rust', dataFolder !== null, 'DATA_FOLDER is not declared');
+  if (dataFolder) {
+    add(
+      'the engine falls back to the same data folder as the app',
+      enginePaths.includes(dataFolder),
+      `engine/paths.ts does not fall back to ${dataFolder}, so a second database can appear`
+    );
+  }
+  add(
+    'the engine no longer defaults to a folder inside the project',
+    !/path\.join\(APP_ROOT,\s*["']data["']\)/.test(enginePaths),
+    'a project-local data folder is exactly what created the duplicate database'
+  );
+}
+
+/**
+ * One credentials file.
+ *
+ * Settings wrote the credentials somewhere the engine never read, so saving them
+ * appeared to do nothing. Both sides must name the same file in the data folder.
+ */
+if (enginePaths && rustMain) {
+  add(
+    'both halves agree on the credentials filename',
+    enginePaths.includes('telegram-credentials.json') &&
+      rustMain.includes('telegram-credentials.json'),
+    'the app and the engine are looking at different files'
+  );
+}
+
+/**
+ * One schedule load.
+ *
+ * The file used to be read separately in App, in Classes and in Settings, each
+ * with its own copy of the study-plan pointer sync — which is how the booster
+ * banner and the classes list could disagree. Now there is one hook.
+ */
+const useSchedule = read(path.join(ROOT, 'src', 'lib', 'useSchedule.ts'));
+if (useSchedule) {
+  const app = read(path.join(ROOT, 'src', 'App.tsx')) ?? '';
+  const classes = read(path.join(ROOT, 'src', 'components', 'classes', 'ClassesView.tsx')) ?? '';
+  add(
+    'the schedule is loaded by one hook, owned by App',
+    app.includes('useScheduleFeed(') && !classes.includes('useScheduleFeed('),
+    'a screen is loading schedule.json itself, so it can disagree with the others'
+  );
+}
+
+/**
+ * The daily goal is derived, not typed in.
+ *
+ * There was a second "Daily goal" box beside the derived one, and the two answered
+ * the same question differently — which is how the progress bar read permanently
+ * full.
+ */
+const planner = read(path.join(ROOT, 'src', 'components', 'planner', 'PlannerView.tsx'));
+const plannerStore = read(path.join(ROOT, 'src', 'stores', 'plannerStore.ts'));
+if (planner && plannerStore) {
+  add(
+    'the study goal comes from free time x intensity',
+    plannerStore.includes('export function studyBudget') && planner.includes('studyBudget(free, studyRatio)'),
+    'the derived goal is no longer the source of truth'
+  );
+  add(
+    'the manual daily-goal box is gone',
+    !/aria-label="Daily study goal in minutes"/.test(planner),
+    'a second, disagreeing goal input is back on the planner'
+  );
+}
+
+/**
+ * Every command the webview calls must exist in the Rust shell.
+ *
+ * `invoke()` is untyped, so renaming or removing a `#[tauri::command]` is
+ * invisible to `tsc`: the call compiles, and at runtime it throws "command not
+ * found" in whatever screen happens to use it. That happened to the command that
+ * resolves the schedule path, and it is the reason a real screen could not find
+ * the data at all. Checked here so a rename cannot pass typecheck again.
+ */
+if (rustMain) {
+  const registered = new Set(
+    [...rustMain.matchAll(/\bfn\s+([a-z_][a-z0-9_]*)\s*\(/g)].map((m) => m[1])
+  );
+  const invoked = new Set();
+  const srcDir = path.join(ROOT, 'src');
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.tsx?$/.test(entry.name)) {
+        for (const m of read(full).matchAll(/invoke<[^>]*>\('([a-z_][a-z0-9_]*)'/g)) {
+          invoked.add(m[1]);
+        }
+      }
+    }
+  };
+  if (fs.existsSync(srcDir)) walk(srcDir);
+
+  for (const cmd of [...invoked].sort()) {
+    add(
+      `rust command exists: ${cmd}`,
+      registered.has(cmd),
+      'the webview calls it but the command is not in src-tauri/src/main.rs'
+    );
+  }
+}
+
 /* ------------------------------------------------------------- report */
 
 const failed = reports.filter((r) => !r.ok);

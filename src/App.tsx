@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Sidebar } from './components/common/Sidebar';
 import { CommandPalette } from './components/common/CommandPalette';
 import { ViewBoundary } from './components/common/ViewBoundary';
@@ -35,10 +35,13 @@ import type { BoosterAction } from './stores/boosterStore';
 import { InAppToastHost, showInAppToast } from './components/common/InAppToast';
 import { FocusWaterShader } from './components/common/FocusWaterShader';
 import { AnalyticsModal } from './components/common/AnalyticsModal';
+import { useScheduleFeed } from './lib/useSchedule';
+import { reconcileClassWork } from './lib/classRadarTasks';
+import type { ScheduleExport } from './lib/classRadar';
 import { cn } from './lib/utils';
 import {
   Menu, X, BookMarked, Atom, FlaskConical, Sigma, Star, PlusCircle, Pencil,
-  ListTodo, BarChart3, NotebookPen
+  ListTodo, BarChart3, NotebookPen, ArrowLeft
 } from 'lucide-react';
 
 /**
@@ -171,6 +174,43 @@ function App() {
   const addNote = useNoteStore((s) => s.addNote);
 
   const isSilentMode = isActive;
+
+  /**
+   * Leaving SilentBoy, from the on-screen button or Escape.
+   *
+   * Always the same destination, so the two ways out cannot disagree — and it is
+   * the task list rather than the dashboard, because that is where written work
+   * turns into something you can tick off.
+   */
+  const leaveSilentBoy = useCallback(() => setView('list'), [setView]);
+  const openSettings = useCallback(() => setView('settings'), [setView]);
+
+  /**
+   * The schedule, read once for the whole app.
+   *
+   * Classes, the booster study-plan pointer and the Quick Capture overlay all show
+   * the same reading, so there is one instance here and Classes is handed the same
+   * one. It used to be loaded separately in three places, which is how the booster
+   * banner and the classes list could disagree about what the physics teacher
+   * posted this morning.
+   */
+  const onScheduleRead = useCallback((fresh: ScheduleExport) => {
+    // Bring the task list back in line with the latest reading. This is what
+    // corrects a paper whose date the teacher moved, rather than leaving the old
+    // date and a new copy both sitting in the list.
+    const res = reconcileClassWork(fresh.events);
+    if (res.created || res.moved) {
+      showInAppToast(
+        [
+          res.created ? `Added ${res.created} new task${res.created === 1 ? '' : 's'}` : null,
+          res.moved ? `${res.moved} moved to ${res.moved === 1 ? 'its' : 'their'} new date` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      );
+    }
+  }, []);
+  const feed = useScheduleFeed(onScheduleRead);
 
   // Study analytics modal
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
@@ -524,9 +564,9 @@ function App() {
       case 'matrix': return <MatrixView />;
       case 'notes': return <NotesView />;
       case 'diary': return <DiaryView />;
-      case 'silentboy': return <SilentBoyView onExit={() => setView('dashboard')} />;
+      case 'silentboy': return <SilentBoyView onExit={leaveSilentBoy} />;
       case 'planner': return <PlannerView />;
-      case 'classes': return <ClassesView />;
+      case 'classes': return <ClassesView feed={feed} onOpenSettings={openSettings} />;
       case 'boosters': return <BoostersView />;
       case 'tags': return <TagsView />;
       case 'settings': return <SettingsView />;
@@ -565,14 +605,23 @@ function App() {
       <GlobalAddModal />
       <AnalyticsModal open={isAnalyticsOpen} onClose={() => setIsAnalyticsOpen(false)} />
       
-      {/* SilentBoy exit pill */}
+      {/* SilentBoy's way out.
+          This used to toggle the sidebar, which is not rendered in SilentBoy
+          mode — so it visibly did nothing, and the tab had no working exit at
+          all. It is the only control always on screen here, so it now leaves the
+          tab for the task list, which is where you go once you have written. */}
       {isSilentBoy && !isSilentMode && (
         <button
-          onClick={toggleSidebar}
-          title="Show navigation"
-          className="fixed top-6 left-6 z-50 p-3 rounded-xl bg-black/60 text-slate-500 hover:text-slate-200 border border-slate-800 backdrop-blur-md transition-all opacity-30 hover:opacity-80"
+          onClick={leaveSilentBoy}
+          title="Back to Tasks (Esc)"
+          aria-label="Back to Tasks"
+          className="fixed top-6 left-6 z-50 h-10 pl-3 pr-4 flex items-center gap-2 rounded-full
+                     bg-black/60 text-slate-400 hover:text-slate-100 border border-slate-800
+                     hover:border-slate-600 backdrop-blur-md transition-all text-xs
+                     tracking-wide opacity-40 hover:opacity-100"
         >
-          <Menu className="h-6 w-6" />
+          <ArrowLeft className="h-4 w-4" />
+          <span className="hidden sm:inline">Tasks</span>
         </button>
       )}
 

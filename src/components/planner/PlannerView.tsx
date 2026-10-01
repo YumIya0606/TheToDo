@@ -16,10 +16,15 @@ import {
   commitmentDuration,
   freeMinutesForDay,
   allocateSubjects,
+  studyBudget,
   fmtMinutes,
   todayKey,
 } from '@/stores/plannerStore';
-import { useFocusStore } from '@/stores/focusStore';
+// `dayKey` is the one canonical date format in the app; the planner writes
+// analytics under it and must read it back the same way.
+import { useFocusStore, dayKey } from '@/stores/focusStore';
+import { useTaskStore } from '@/stores/taskStore';
+import { DayTimeline } from './DayTimeline';
 import { SEED_TIMETABLE } from '@/lib/seedTimetable';
 import { cn } from '@/lib/utils';
 
@@ -50,6 +55,8 @@ export function PlannerView() {
   } = usePlannerStore();
 
   const studyAnalytics = useFocusStore((s) => s.studyAnalytics);
+  // Narrow subscription: the timeline and goal need the day, not the whole list.
+  const tasks = useTaskStore((s) => s.tasks);
   const selectedSubject = useFocusStore((s) => s.selectedSubject);
   const currentSessionSeconds = useFocusStore((s) => s.currentSessionSeconds);
   const setSubject = useFocusStore((s) => s.setSubject);
@@ -84,23 +91,37 @@ export function PlannerView() {
   const [remSubject, setRemSubject] = useState(enabledSubjects[0] ?? 'Combined Maths');
   const [remTime, setRemTime] = useState('19:00');
 
-  const tKey = todayKey();
+  const tKey = dayKey(selectedDate);
   const free = freeMinutesForDay(commitments, day, selectedDate);
 
-  // The goal is a number the student chose, not a slice of whatever free time
-  // happens to be left. Scaling it with the day's free minutes made the target
-  // move every day, so a bar that was full one day read empty the next.
-  const goalMinutes = useFocusStore((s) => s.goalFor(tKey));
+  /**
+   * The goal is derived, not typed in.
+   *
+   * Free time for the day × the study intensity, which is the same number the
+   * subject minutes are split from, so the bar, the goal and the split can never
+   * disagree. The old screen had a second "Daily goal · 120 min" box beside the
+   * derived one; two answers to the same question is how the bar read permanently
+   * full. A per-day pin is still available in Study analytics, and wins when set.
+   */
+  const derivedGoal = studyBudget(free, studyRatio);
+  const setDerivedGoal = useFocusStore((s) => s.setDerivedGoal);
+  useEffect(() => {
+    setDerivedGoal(derivedGoal);
+  }, [derivedGoal, setDerivedGoal]);
+
   const goalOverrides = useFocusStore((s) => s.goalOverrides);
-  const setDailyGoal = useFocusStore((s) => s.setDailyGoal);
+  const goalMinutes = goalOverrides[tKey] ?? derivedGoal;
   const budget = goalMinutes * 60;
   const allocations = allocateSubjects(free, enabledSubjects, weakSubjects, studyRatio);
 
   const studiedBySubject: Record<string, number> = {};
   let studiedTotal = 0;
+  // A running session belongs to today only; counting it against another day
+  // would show a Thursday bar moving on a Sunday.
+  const isToday = tKey === todayKey();
   enabledSubjects.forEach((name) => {
     const db = studyAnalytics[tKey]?.[name] ?? 0;
-    const live = name === selectedSubject ? currentSessionSeconds : 0;
+    const live = isToday && name === selectedSubject ? currentSessionSeconds : 0;
     const secs = db + live;
     studiedBySubject[name] = secs;
     studiedTotal += secs;
@@ -234,42 +255,48 @@ export function PlannerView() {
       {/* Stat cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatCard icon={Clock} label="Free time" value={fmtMinutes(free)} hint={FULL_DAY_LABELS[day]} />
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/30 p-4">
-          <div className="flex items-center gap-2 mb-1">
-            <Target className="h-4 w-4 text-cyan-400" />
-            <span className="text-[10px] uppercase tracking-wider text-slate-500">
-              Daily goal
-            </span>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <input
-              type="number"
-              min={15}
-              max={840}
-              step={15}
-              value={goalMinutes}
-              onChange={(e) => setDailyGoal(Number(e.target.value) || 120)}
-              className="w-20 bg-transparent text-2xl font-bold text-white tabular-nums outline-none border-b border-transparent focus:border-cyan-500/60 transition-colors"
-              aria-label="Daily study goal in minutes"
-            />
-            <span className="text-sm text-slate-500">min</span>
-          </div>
-          <p className="text-[10px] text-slate-500 mt-1">
-            {goalOverrides?.[tKey] ? 'Just for today' : 'Every day'}
-          </p>
-        </div>
-        <StatCard icon={TrendingUp} label="Studied today" value={fmtMinutes(studiedTotal / 60)} hint={tKey} />
-        <StatCard icon={Zap} label="Today's progress" value={`${overallPct}%`} hint={overallPct >= 100 ? 'Goal hit' : `${fmtMinutes((budget - studiedTotal / 60) || 0)} to go`} />
+        <StatCard
+          icon={Target}
+          label="Study goal"
+          value={fmtMinutes(goalMinutes)}
+          hint={`${Math.round(studyRatio * 100)}% of free time`}
+        />
+        <StatCard
+          icon={TrendingUp}
+          label={isToday ? 'Studied today' : 'Studied'}
+          value={fmtMinutes(studiedTotal / 60)}
+          hint={isToday ? 'Today' : FULL_DAY_LABELS[day]}
+        />
+        <StatCard
+          icon={Zap}
+          label="Progress"
+          value={`${overallPct}%`}
+          hint={overallPct >= 100 ? 'Goal hit' : `${fmtMinutes(Math.max(0, goalMinutes - studiedTotal / 60))} to go`}
+        />
       </div>
 
-      {/* Overall progress bar */}
+      {/* Today's study goal — the one number the whole screen is measured against,
+          and the same number the subject minutes are split from. */}
       <div className="p-6 rounded-2xl bg-[#060f1c]/50 border border-slate-800">
-        <div className="flex justify-between items-center mb-3">
-          <h3 className="text-sm font-semibold text-white">Today's study goal</h3>
+        <div className="flex flex-wrap justify-between items-baseline gap-2 mb-1">
+          <h3 className="text-sm font-semibold text-white">
+            {isToday ? "Today's study goal" : `${FULL_DAY_LABELS[day]}'s study goal`}
+          </h3>
           <span className="text-xs text-slate-500 tabular-nums">
-            {fmtMinutes(studiedTotal / 60)} / {fmtMinutes(budget)}
+            {fmtMinutes(studiedTotal / 60)} / {fmtMinutes(goalMinutes)}
           </span>
         </div>
+        <p className="text-[11px] text-slate-500 mb-3 tabular-nums">
+          {fmtMinutes(free)} free × {Math.round(studyRatio * 100)}% study intensity ={' '}
+          <span className="text-cyan-300">{fmtMinutes(derivedGoal)}</span>
+          {goalOverrides[tKey] ? (
+            <>
+              {' '}
+              · pinned to <span className="text-amber-300">{fmtMinutes(goalOverrides[tKey])}</span> for
+              this day
+            </>
+          ) : null}
+        </p>
         <div className="h-3 rounded-full bg-white/5 overflow-hidden">
           <motion.div
             className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-blue-500 to-violet-500"
@@ -278,7 +305,25 @@ export function PlannerView() {
             transition={{ type: 'spring', stiffness: 120, damping: 20 }}
           />
         </div>
+        {overallPct >= 100 && (
+          <p className="mt-2.5 text-[11px] text-emerald-300">
+            Goal met. Anything further is a bonus, not a debt.
+          </p>
+        )}
       </div>
+
+      {/* The day, drawn as a day.
+          Placed above the subject cards because it is the view that answers
+          "what do I do now", and the cards below explain the numbers it uses. */}
+      <DayTimeline
+        commitments={commitments}
+        dayOfWeek={day}
+        date={selectedDate}
+        studied={studiedBySubject}
+        allocation={Object.fromEntries(allocations.map((a) => [a.name, a.minutes]))}
+        tasks={tasks}
+        subjectOrder={allocations.map((a) => a.name)}
+      />
 
       {/* Subject allocation */}
       <section>
@@ -491,7 +536,7 @@ export function PlannerView() {
                   )}
                   {c.source === 'classradar' && (
                     <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">
-                      from ClassRadar
+                      from your channels
                     </span>
                   )}
                 </div>

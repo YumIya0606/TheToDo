@@ -20,13 +20,26 @@ interface FocusState {
   studyAnalytics: Record<string, Record<string, number>>;
 
   /**
-   * Minutes the student is aiming for on a day. A real number the student
-   * chooses, not a fraction of whatever free time happens to be left, which made
-   * the goal move every day and read permanently full.
+   * The goal in minutes for a day with no override of its own.
+   *
+   * Owned by the planner, which is the only place that knows how much free time
+   * the week leaves and what share of it the student wants to study. The planner
+   * pushes it here as `derivedGoalMinutes` whenever it recomputes, so this is only
+   * a last resort for the rare case where the analytics screen is opened before
+   * the planner has ever been visited.
    */
   dailyGoalMinutes: number;
 
-  /** Dates the student has pinned a goal on; the rest follow the default. */
+  /**
+   * Today's goal as computed by the planner: free time × study intensity.
+   *
+   * This is what the goal bar measures against and what the subject minutes add
+   * up to, so all three agree by construction rather than by three separate
+   * calculations happening to be near each other.
+   */
+  derivedGoalMinutes: number;
+
+  /** Dates the student has pinned a goal on; the rest follow the derived one. */
   goalOverrides: Record<string, number>;
 
   toggleFocusMode: () => void;
@@ -43,6 +56,8 @@ interface FocusState {
   editDailyTotal: (subject: string, newSeconds: number, date: string) => void;
   /** The goal in minutes for a given date, honouring a per-day override. */
   goalFor: (date: string) => number;
+  /** Called by the planner whenever it recomputes free time × intensity. */
+  setDerivedGoal: (minutes: number) => void;
   setDailyGoal: (minutes: number, date?: string) => void;
   clearDailyGoalOverride: (date: string) => void;
   /**
@@ -81,6 +96,7 @@ export const useFocusStore = create<FocusState>()(
       currentSessionSeconds: 0,
       studyAnalytics: {},
       dailyGoalMinutes: DEFAULT_GOAL_MINUTES,
+      derivedGoalMinutes: 0,
       goalOverrides: {},
 
       toggleFocusMode: () =>
@@ -160,8 +176,19 @@ export const useFocusStore = create<FocusState>()(
           };
         }),
 
-      goalFor: (date) =>
-        get().goalOverrides?.[date] ?? get().dailyGoalMinutes ?? DEFAULT_GOAL_MINUTES,
+      goalFor: (date) => {
+        const override = get().goalOverrides?.[date];
+        if (typeof override === 'number' && override > 0) return override;
+        const derived = get().derivedGoalMinutes;
+        if (derived > 0) return derived;
+        return get().dailyGoalMinutes ?? DEFAULT_GOAL_MINUTES;
+      },
+
+      setDerivedGoal: (minutes) => {
+        const value = Math.max(0, Math.round(minutes));
+        if (get().derivedGoalMinutes === value) return;
+        set({ derivedGoalMinutes: value });
+      },
 
       setDailyGoal: (minutes, date) =>
         set((state) => {
@@ -242,7 +269,7 @@ export const useFocusStore = create<FocusState>()(
       // An older build could write analytics under a date key it did not
       // guarantee, and had no goal at all. Repair once on load so a bad key
       // stops reappearing on every day, keeping every valid total.
-      version: 1,
+      version: 2,
       migrate: (persisted: any) => {
         if (!persisted || typeof persisted !== 'object') return persisted;
         const rebuilt: Record<string, Record<string, number>> = {};
@@ -261,14 +288,22 @@ export const useFocusStore = create<FocusState>()(
           }
           rebuilt[target] = existing;
         }
+
+        // The manual goal typed into the old planner box is dropped rather than
+        // carried forward: it was a second, disagreeing answer to the same
+        // question, and the planner now derives the goal from the week. Any
+        // per-day pin the student made deliberately is kept.
+        const overrides: Record<string, number> = {};
+        for (const [k, v] of Object.entries(persisted.goalOverrides ?? {})) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === 'number' && v > 0) overrides[k] = v;
+        }
+
         return {
           ...persisted,
           studyAnalytics: rebuilt,
-          dailyGoalMinutes:
-            typeof persisted.dailyGoalMinutes === 'number' && persisted.dailyGoalMinutes > 0
-              ? persisted.dailyGoalMinutes
-              : DEFAULT_GOAL_MINUTES,
-          goalOverrides: persisted.goalOverrides ?? {},
+          dailyGoalMinutes: DEFAULT_GOAL_MINUTES,
+          derivedGoalMinutes: 0,
+          goalOverrides: overrides,
         };
       },
     }

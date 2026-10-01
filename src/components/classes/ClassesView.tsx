@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CalendarClock,
@@ -12,26 +12,26 @@ import {
   AlertTriangle,
   CheckCircle2,
   ListTodo,
+  Settings2,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { usePlannerStore } from '@/stores/plannerStore';
 import { useTaskStore } from '@/stores/taskStore';
-import { commitDrafts, draftsFromEvents, type TaskDraft } from '@/lib/classRadarTasks';
+import {
+  commitDrafts,
+  draftsFromEvents,
+  type TaskDraft,
+} from '@/lib/classRadarTasks';
 import { ChannelsPanel } from './ChannelsPanel';
-import { useBoosterStore } from '@/stores/boosterStore';
-import { useSettingsStore } from '@/stores/settingsStore';
-import { emit } from '@tauri-apps/api/event';
+import type { ScheduleFeed } from '@/lib/useSchedule';
 import {
   fmtDate,
   fmtRange,
   isUpcoming,
-  loadSchedule,
   todayISO,
   toPlannerSubject,
-  toStudyPointer,
   type RadarBooster,
   type RadarEvent,
-  type ScheduleExport,
 } from '@/lib/classRadar';
 import { cn } from '@/lib/utils';
 
@@ -57,76 +57,59 @@ const STATUS_STYLE: Record<string, string> = {
   completed: 'bg-slate-500/15 text-slate-400 border-slate-500/25',
 };
 
-export function ClassesView({ onRefresh }: { onRefresh?: () => void } = {}) {
-  const [data, setData] = useState<ScheduleExport | null>(null);
+export function ClassesView({
+  feed,
+  onOpenSettings,
+}: {
+  feed: ScheduleFeed;
+  onOpenSettings?: () => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [path, setPath] = useState('');
-  const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('classes');
   const [open, setOpen] = useState<number | null>(null);
   const [added, setAdded] = useState<Record<number, boolean>>({});
   const [drafts, setDrafts] = useState<TaskDraft[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const classRadarPath = useSettingsStore((s) => s.classRadarPath);
-  const setClassRadarPath = useSettingsStore((s) => s.setClassRadarPath);
-  const lastChecked = useSettingsStore((s) => s.classRadarCheckedAt);
   const commitments = usePlannerStore((s) => s.commitments);
   const addCommitment = usePlannerStore((s) => s.addCommitment);
   // Subscribed narrowly: the task list is large and only this panel reads it.
   const tasks = useTaskStore((s) => s.tasks);
+  const clearStaleClassWork = useTaskStore((s) => s.clearStaleClassWork);
+
+  // The same instance the whole app uses, handed down rather than loaded again.
+  const { data, error: feedError, refresh } = feed;
+
+  useEffect(() => {
+    setError(feedError);
+  }, [feedError]);
 
   useEffect(() => {
     if (!data) return;
-    setDrafts(draftsFromEvents(data.events, tasks));
-  }, [data, tasks]);
+    setDrafts(draftsFromEvents(data.events, tasks, commitments));
+  }, [data, tasks, commitments]);
 
-  const refresh = async () => {
-    setLoading(true);
-    const r = await loadSchedule(true);
-    setPath(r.path);
-    if (r.ok && r.data) {
-      setData(r.data);
-      setError(null);
-      applyPointer(r.data.boosterPlan);
-    } else {
-      setData(null);
-      setError(r.error);
-    }
-    setLoading(false);
-  };
-
-  /**
-   * Hand the newest study-plan post to the booster tracker.
-   *
-   * This writes a single store field, and the episode grid is memoised on the
-   * series, so no episode tile re-renders when the study plan changes. The
-   * pointer is also emitted so the Quick Capture overlay shows the same thing.
-   */
-  const applyPointer = (plan: RadarBooster[]) => {
-    const next = toStudyPointer(plan);
-    const before = useBoosterStore.getState().pointer;
-    if (next?.episode === before?.episode && next?.tute === before?.tute) return;
-    useBoosterStore.getState().setPointer(next);
-    void emit('booster-pointer', next);
-  };
-
-  useEffect(() => {
-    void (async () => {
-      const r = await loadSchedule();
-      setPath(r.path);
-      if (r.ok && r.data) {
-        setData(r.data);
-        setError(null);
-        applyPointer(r.data.boosterPlan);
-      } else {
-        setError(r.error);
-      }
-      setLoading(false);
-    })();
-  }, []);
+  const doRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
+  }, [refresh]);
 
   const today = todayISO();
+
+  /** Class work whose date has passed and which was never ticked off. */
+  const staleCount = useMemo(
+    () =>
+      tasks.filter(
+        (t) =>
+          t.origin === 'class' &&
+          t.status !== 'completed' &&
+          Boolean(t.dueDate) &&
+          (t.dueDate as string) < today
+      ).length,
+    [tasks, today]
+  );
 
   const upcoming = useMemo(
     () =>
@@ -145,7 +128,7 @@ export function ClassesView({ onRefresh }: { onRefresh?: () => void } = {}) {
   );
 
   /**
-   * A class ClassRadar read that the planner has no block for. Offered as a
+   * A class the engine read that the planner has no block for. Offered as a
    * one-click commitment rather than added automatically: the planner is the
    * student's own record of their week, and a class that moved for one week is
    * not a permanent weekly commitment.
@@ -176,36 +159,48 @@ export function ClassesView({ onRefresh }: { onRefresh?: () => void } = {}) {
     <div className="space-y-8 pb-16">
       <PageHeader
         title="Classes"
-        subtitle="Read from your tuition channels by ClassRadar, in the words it actually used."
+        subtitle="Your tuition channels, read and explained — in the words your teachers actually used."
       />
 
       {/* Channels: what is being read, and how far each has got. */}
       <div className="pt-1">
         <p className="panel-title mb-2">Tuition channels</p>
-        <ChannelsPanel onChanged={onRefresh ?? (() => {})} />
+        <ChannelsPanel onChanged={doRefresh} onOpenSettings={onOpenSettings} />
       </div>
 
-      {/* Connection */}
+      {/* What the reading engine last brought in. Settings owns the connections,
+          the keys and the folder, so this strip is deliberately only the two
+          actions you actually reach for from here. */}
       <div className="rounded-xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-slate-200">ClassRadar</p>
-            <p className="text-xs text-slate-500 mt-0.5 font-mono truncate">{path || 'not configured'}</p>
-            {lastChecked && (
-              <p className="text-[10px] text-slate-600 mt-0.5">
-                last read {new Date(lastChecked).toLocaleString('en-GB')}
-              </p>
-            )}
+            <p className="text-sm font-semibold text-slate-200">Reading engine</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {data
+                ? `${data.counts.messages.toLocaleString()} messages read · ${data.counts.understood.toLocaleString()} understood · last export ${new Date(
+                    data.generatedAt
+                  ).toLocaleString('en-GB')}`
+                : 'Not running yet, or nothing has been read yet.'}
+            </p>
           </div>
           <button
-            onClick={refresh}
-            disabled={loading}
+            onClick={doRefresh}
+            disabled={refreshing}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15
                        text-cyan-300 text-xs font-medium border border-cyan-500/30
                        hover:bg-cyan-500/25 transition-colors disabled:opacity-50"
           >
-            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-            {loading ? 'Reading…' : 'Refresh'}
+            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+            {refreshing ? 'Reading…' : 'Refresh'}
+          </button>
+          <button
+            onClick={onOpenSettings}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-400 text-xs
+                       font-medium border border-white/10 hover:text-slate-200 hover:border-white/20
+                       transition-colors"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            Channels &amp; keys
           </button>
         </div>
 
@@ -214,26 +209,37 @@ export function ClassesView({ onRefresh }: { onRefresh?: () => void } = {}) {
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />
             <span>
               {error}
-              {' '}Open ClassRadar and press <strong>Export schedule</strong> on the Study plan
-              screen, then press Refresh here.
+              {' '}Open <strong>Settings › Tuition channels</strong> and start the engine, then press Refresh.
             </span>
           </div>
         )}
 
-        <details className="text-[11px] text-slate-500">
-          <summary className="cursor-pointer hover:text-slate-300 transition-colors">
-            Schedule file location
-          </summary>
-          <div className="mt-2 flex gap-2">
-            <input
-              value={classRadarPath ?? ''}
-              placeholder="C:\Users\...\AppData\Roaming\ClassRadar\data\schedule.json"
-              onChange={(e) => setClassRadarPath(e.target.value)}
-              className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-md px-2 py-1
-                         text-[11px] font-mono text-slate-300 outline-none focus:border-cyan-500/50"
-            />
+        {/* Housekeeping. Imported class work is a record of a specific day, so
+            once that day has passed it stops being a to-do. Your own tasks are
+            never touched, and anything with no date stays because a recording to
+            watch has no deadline to pass. */}
+        {staleCount > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5 rounded-lg bg-white/[0.02] border border-white/8 px-3 py-2">
+            <p className="text-[11.5px] text-slate-400 min-w-0 flex-1">
+              {staleCount} class task{staleCount === 1 ? '' : 's'} from before this week, still
+              unticked.
+            </p>
+            <button
+              onClick={() => {
+                const n = clearStaleClassWork(today);
+                setToast(
+                  n
+                    ? `Cleared ${n} past class task${n === 1 ? '' : 's'}. Your own tasks are untouched.`
+                    : 'Nothing to clear.'
+                );
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white/5 text-slate-300 text-[11px] font-medium
+                         border border-white/10 hover:bg-white/10 transition-colors"
+            >
+              Clear past class work
+            </button>
           </div>
-        </details>
+        )}
       </div>
 
       {data && (
@@ -277,8 +283,16 @@ export function ClassesView({ onRefresh }: { onRefresh?: () => void } = {}) {
           </div>
           <button
             onClick={() => {
-              const n = commitDrafts(drafts);
-              setToast(`Added ${n} task${n === 1 ? '' : 's'} to your To-do list.`);
+              const r = commitDrafts(drafts);
+              const parts = [
+                r.created ? `Added ${r.created}` : null,
+                r.moved ? `moved ${r.moved} to ${r.moved === 1 ? 'its new date' : 'their new dates'}` : null,
+              ].filter(Boolean);
+              setToast(
+                parts.length
+                  ? `${parts.join(', ')} in your To-do list.`
+                  : 'Your task list already matches what the channels say.'
+              );
               setDrafts([]);
             }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-200
@@ -329,7 +343,7 @@ export function ClassesView({ onRefresh }: { onRefresh?: () => void } = {}) {
                 known={known}
                 added={added}
                 onAdd={addToPlanner}
-                emptyText="Nothing announced for the days ahead. Press Sync in ClassRadar."
+                emptyText="Nothing announced for the days ahead. Read your channels to fill this in."
               />
               {past.length > 0 && (
                 <EventList
@@ -576,7 +590,7 @@ function StudyPlanList({ plan }: { plan: RadarBooster[] }) {
   if (plan.length === 0) {
     return (
       <p className="text-xs text-slate-600 italic py-4 text-center">
-        No study plan read yet. ClassRadar picks these up from the physics theory channel.
+            No study plan read yet. These come from the physics theory channel once you read it.
       </p>
     );
   }

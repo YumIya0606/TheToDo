@@ -72,10 +72,18 @@ export interface LoadResult {
   path: string;
 }
 
-/** The path to try when the student has not set one. */
+/**
+ * Where the schedule export is.
+ *
+ * Resolved in Rust, in one place, rather than in the webview: the data folder is
+ * a single decision that the app and the engine have to agree on, and two
+ * independent implementations of "where is the file" is how they drifted apart
+ * before. `read_classradar_schedule` also accepts an empty path and resolves the
+ * same way, so this is only for showing the student where it looked.
+ */
 export async function defaultSchedulePath(): Promise<string> {
   try {
-    return await invoke<string>('classradar_default_path');
+    return await invoke<string>('engine_schedule_path');
   } catch {
     return '';
   }
@@ -84,9 +92,9 @@ export async function defaultSchedulePath(): Promise<string> {
 /**
  * Read the schedule export.
  *
- * Never throws: a missing or unreadable file is a normal state (ClassRadar may
- * simply not have been run), so the caller gets a result it can render rather
- * than an exception to handle.
+ * Never throws: a missing or unreadable file is a normal state (the reading engine
+ * may simply not have been run yet), so the caller gets a result it can render
+ * rather than an exception to handle.
  */
 export async function loadSchedule(force = false): Promise<LoadResult> {
   const configured = useSettingsStore.getState().classRadarPath;
@@ -96,7 +104,7 @@ export async function loadSchedule(force = false): Promise<LoadResult> {
     return {
       ok: false,
       data: null,
-      error: 'Could not work out where ClassRadar stores its data.',
+      error: 'Could not work out where the reading engine keeps its data.',
       path: '',
     };
   }
@@ -105,7 +113,7 @@ export async function loadSchedule(force = false): Promise<LoadResult> {
     const text = await invoke<string>('read_classradar_schedule', { exportPath: path });
     const data = JSON.parse(text) as ScheduleExport;
     if (!data || !Array.isArray(data.events)) {
-      return { ok: false, data: null, error: 'That file is not a ClassRadar schedule.', path };
+      return { ok: false, data: null, error: 'That file is not a schedule export.', path };
     }
     if (!force) useSettingsStore.getState().markClassRadarChecked();
     return { ok: true, data, error: null, path };

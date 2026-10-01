@@ -6,11 +6,20 @@ import {
   Cpu,
   KeyRound,
   Plus,
+  Play,
   RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
-import { engine, engineAlive, engineBundlePath, engineDataDir, defaultSchedulePath, launchEngine, type EngineConnection } from '@/lib/engine';
+import {
+  ENGINE_PORT,
+  engine,
+  engineAlive,
+  engineBundlePath,
+  engineDataDir,
+  launchEngine,
+  type EngineConnection,
+} from '@/lib/engine';
 import { cn } from '@/lib/utils';
 
 const KEY_STATUS: Record<string, { label: string; cls: string }> = {
@@ -36,7 +45,7 @@ export function EngineConnectionsPanel({ onRefresh }: { onRefresh: () => void })
   const [open, setOpen] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [starting, setStarting] = useState(false);
-  const [schedulePath, setSchedulePath] = useState('');
+  const [dataDir, setDataDir] = useState('');
 
   // Add-key form, per connection
   const [newKey, setNewKey] = useState<Record<string, string>>({});
@@ -47,16 +56,17 @@ export function EngineConnectionsPanel({ onRefresh }: { onRefresh: () => void })
   const [cKey, setCKey] = useState('');
 
   const load = useCallback(async () => {
+    // Learn where the engine keeps its data even while it is down, so the start
+    // button knows what to launch and the folder can be shown and changed.
+    try {
+      setDataDir(await engineDataDir());
+    } catch {
+      setDataDir('');
+    }
+
     if (!(await engineAlive())) {
       setAlive(false);
       setList(null);
-      // Learn where the engine would keep its data even while it is down, so
-      // the start button knows what to launch.
-      try {
-        setSchedulePath(await defaultSchedulePath());
-      } catch {
-        setSchedulePath('');
-      }
       return;
     }
     try {
@@ -75,21 +85,24 @@ export function EngineConnectionsPanel({ onRefresh }: { onRefresh: () => void })
   }, [load]);
 
   /**
-   * Start the engine rather than telling the student to go and start another
-   * app. A frameless Tauri sidecar is not built yet, so this launches the Node
-   * bundle the engine already ships.
+   * Start the engine rather than telling the student to go and start another app.
+   *
+   * A frameless Tauri sidecar is not built yet, so this launches the Node bundle
+   * the engine already ships, and waits for it to actually answer rather than
+   * returning a pid and reporting success for something that immediately exited.
    */
   const startIt = async () => {
     setStarting(true);
     setMsg(null);
     try {
-      const [bundle, dataDir] = await Promise.all([engineBundlePath(), engineDataDir()]);
-      await launchEngine(bundle, 5188, dataDir);
+      const [bundle, dir] = await Promise.all([engineBundlePath(), engineDataDir()]);
+      await launchEngine(bundle, dir, ENGINE_PORT);
       await load();
       onRefresh();
       setMsg({ tone: 'ok', text: 'The reading engine is running.' });
     } catch (e) {
       setMsg({ tone: 'bad', text: (e as Error).message });
+      await load();
     } finally {
       setStarting(false);
     }
@@ -127,42 +140,67 @@ export function EngineConnectionsPanel({ onRefresh }: { onRefresh: () => void })
 
   if (alive === false) {
     return (
-      <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-4 space-y-2.5">
+      <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.05] p-4 space-y-3">
         <div className="flex items-start gap-2.5">
-          <AlertTriangle className="h-4 w-4 text-amber-300 shrink-0 mt-px" />
-          <div className="text-[12px] text-amber-200/90 min-w-0 flex-1">
-            <p className="font-semibold">The reading engine is not running</p>
-            <p className="mt-0.5 text-amber-200/70 leading-relaxed">
-              Your tuition channels are read by a separate engine. Start it here and this section
-              fills in with your connections and keys.
+          <AlertTriangle className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
+          <div className="text-[12px] text-amber-100/90 min-w-0 flex-1">
+            <p className="font-semibold text-amber-100">The reading engine is not running</p>
+            <p className="mt-1 text-amber-200/70 leading-relaxed">
+              It is the part that reads your tuition channels. Start it here and everything below —
+              connections, keys, Telegram, channels — fills in. You only need this once per launch.
             </p>
-            {schedulePath && (
-              <p className="mt-1.5 text-[10px] text-amber-200/50 font-mono truncate">
-                {schedulePath}
-              </p>
-            )}
           </div>
         </div>
+
+        {dataDir && (
+          <div className="rounded-lg bg-black/25 border border-white/8 px-2.5 py-2 space-y-1">
+            <p className="text-[9.5px] uppercase tracking-wider text-amber-200/40">Data folder</p>
+            <p className="text-[10.5px] text-amber-100/70 font-mono break-all">{dataDir}</p>
+            <p className="text-[9.5px] text-amber-200/40 pt-0.5">
+              Messages, database, Telegram session and the schedule all live here. One folder, so
+              there is only ever one copy.
+            </p>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={startIt}
             disabled={starting}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-100
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500/20 text-amber-100
                        text-xs font-semibold border border-amber-500/30 hover:bg-amber-500/30
                        transition-colors disabled:opacity-50"
           >
-            <RefreshCw className={cn('h-3.5 w-3.5', starting && 'animate-spin')} />
-            {starting ? 'Starting…' : 'Start the engine'}
+            <Play className={cn('h-3.5 w-3.5', starting && 'animate-pulse')} />
+            {starting ? 'Starting and waiting…' : 'Start the engine'}
           </button>
           <button
             onClick={() => void load()}
-            className="text-[11px] text-amber-200/60 hover:text-amber-100 transition-colors"
+            className="px-2.5 py-2 rounded-lg text-[11px] text-amber-200/60 hover:text-amber-100
+                       hover:bg-white/5 transition-colors"
           >
             Check again
           </button>
         </div>
-        {msg?.tone === 'bad' && (
-          <p className="text-[11px] text-rose-300/90 leading-relaxed">{msg.text}</p>
+
+        {msg && (
+          <div
+            className={cn(
+              'rounded-lg border px-3 py-2.5 text-[11px] leading-relaxed',
+              msg.tone === 'ok'
+                ? 'bg-emerald-500/10 text-emerald-200 border-emerald-500/20'
+                : 'bg-rose-500/10 text-rose-200 border-rose-500/20'
+            )}
+          >
+            <p className="whitespace-pre-wrap font-mono text-[10.5px] leading-relaxed">{msg.text}</p>
+          </div>
+        )}
+
+        {!msg && (
+          <p className="text-[10.5px] text-amber-200/45 leading-relaxed">
+            If it will not start, <code className="font-mono">npm run build:engine</code> rebuilds it
+            and Node must be installed and on the PATH.
+          </p>
         )}
       </div>
     );
