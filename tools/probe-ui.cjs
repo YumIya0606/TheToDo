@@ -408,16 +408,97 @@ async function waitFor(cdp, expression, timeoutMs, what) {
     cdp.events.length = 0;
   }
 
+  /* ---------------------------------------------------------------- SilentBoy */
+
+  /**
+   * The exit out of SilentBoy, driven the way a student would.
+   *
+   * This is the one flow the user reported as broken — the pill in the corner did
+   * nothing at all, because it toggled a sidebar that is not rendered in that mode.
+   * Three ways out are checked, because they can break independently: the on-screen
+   * pill, Escape from the writing screen, and Escape from the library.
+   */
+  const flow = [];
+  const step = (name, ok, detail) => flow.push({ name, ok, detail });
+
+  await cdp.send('Page.navigate', { url: URL });
+  await waitFor(
+    cdp,
+    `typeof window.__probeDoc === 'undefined' && [...document.querySelectorAll('button')].length > 10`,
+    15000,
+    'the app shell'
+  );
+  const clickText = (re) => cdp.eval(`
+    (() => {
+      const hit = [...document.querySelectorAll('button, a')].find((b) =>
+        new RegExp(${JSON.stringify(re)}, 'i').test((b.getAttribute('aria-label') || b.textContent || '').trim()));
+      if (!hit) return false;
+      hit.click();
+      return true;
+    })()
+  `);
+  const press = (key) => cdp.eval(`
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true }))
+  `);
+  const viewNow = () =>
+    cdp.eval("document.querySelector('[data-view]')?.getAttribute('data-view') ?? 'gone'");
+  const onScreen = () => cdp.eval('document.body.innerText');
+
+  await clickText('SilentBoy');
+  step('SilentBoy opens', (await viewNow()) === 'silentboy', `view=${await viewNow()}`);
+
+  // 1. The pill, which used to toggle a sidebar that is not there.
+  const pill = await cdp.eval(`
+    (() => {
+      const b = [...document.querySelectorAll('button')].find(
+        (x) => x.getAttribute('aria-label') === 'Back to Tasks');
+      if (!b) return false;
+      b.click();
+      return true;
+    })()
+  `);
+  await sleep(700);
+  const afterPill = await viewNow();
+  step('the corner button leaves for Tasks', pill && afterPill === 'list', `view=${afterPill}`);
+
+  // 2. Escape out of the writing screen, then 3. out of SilentBoy.
+  await clickText('SilentBoy');
+  await sleep(600);
+  await clickText('New Piece');
+  await sleep(700);
+  const writing = /esc to leave/i.test(await onScreen());
+  step('a new piece opens the writing screen', writing, writing ? '' : 'no writing screen');
+
+  if (writing) {
+    // The confirm dialog is a browser prompt; accept it so the flow can continue.
+    await cdp.send('Page.setJavaScriptDialogOpeningHandler', { action: 'accept' }).catch(() => {});
+    await press('Escape');
+    await sleep(700);
+    const back = /New Piece/i.test(await onScreen());
+    step('Escape leaves the writing screen', back, back ? '' : 'still writing');
+  }
+
+  await press('Escape');
+  await sleep(800);
+  const afterEscape = await viewNow();
+  step('Escape from the library leaves SilentBoy', afterEscape === 'list', `view=${afterEscape}`);
+
   console.log('\nUI probe — driven in a real browser engine\n');
   for (const r of report) {
     const status = r.ok ? 'PASS' : 'FAIL';
-    console.log(`  ${status}  ${r.view}  (view=${r.view}, fresh doc=${r.freshDoc}, ${r.chars} chars)`);
+    console.log(`  ${status}  ${r.view}  (view=${r.view}, ${r.chars} chars)`);
     for (const m of r.missing) console.log(`          missing: ${m}`);
     for (const e of r.errors) console.log(`          threw:    ${e.slice(0, 300)}`);
     if (!r.ok && r.sample) console.log(`          on screen: "${r.sample}"`);
   }
+  console.log('\n  SilentBoy exit\n');
+  for (const f of flow) {
+    console.log(`  ${f.ok ? 'PASS' : 'FAIL'}  ${f.name}${f.detail ? ` (${f.detail})` : ''}`);
+  }
   const failed = report.filter((r) => !r.ok).length;
-  console.log(`\n  ${report.length - failed}/${report.length} views rendered\n`);
+  const flowFailed = flow.filter((f) => !f.ok).length;
+  console.log(`\n  ${report.length - failed}/${report.length} views rendered`);
+  console.log(`  ${flow.length - flowFailed}/${flow.length} exit steps worked\n`);
 
   edge.kill();
   // The profile is still locked for a moment after the browser exits, so this is
