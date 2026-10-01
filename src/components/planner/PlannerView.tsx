@@ -43,20 +43,40 @@ const SUBJECT_ACCENT: Record<string, string> = {
 };
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+/** A stable stand-in for a day with nothing recorded, so the selector above does not return a new object each render. */
+const EMPTY_DAY: Record<string, number> = {};
 const WEEKDAYS = [1, 2, 3, 4, 5];
 
 export function PlannerView() {
-  const {
-    commitments, reminders, enabledSubjects, weakSubjects, studyRatio, onboarded,
-    addCommitment, updateCommitment, removeCommitment,
-    addReminder, removeReminder,
-    toggleSubject, toggleWeak, setStudyRatio, setOnboarded,
-    seedTimetable, toggleOffThisWeek,
-  } = usePlannerStore();
+  /**
+   * Narrow subscriptions, one per value this screen reads.
+   *
+   * It used to take the whole planner store, which meant every keystroke in a
+   * commitment editor, every subject toggle and every reminder change re-rendered
+   * the entire screen — including the day timeline, which rebuilds all of its
+   * blocks on each render. A bare `usePlannerStore()` on a screen this size is the
+   * difference between a plan you can drag around and one that stutters.
+   */
+  const commitments = usePlannerStore((s) => s.commitments);
+  const reminders = usePlannerStore((s) => s.reminders);
+  const enabledSubjects = usePlannerStore((s) => s.enabledSubjects);
+  const weakSubjects = usePlannerStore((s) => s.weakSubjects);
+  const studyRatio = usePlannerStore((s) => s.studyRatio);
+  const onboarded = usePlannerStore((s) => s.onboarded);
 
-  const studyAnalytics = useFocusStore((s) => s.studyAnalytics);
-  // Narrow subscription: the timeline and goal need the day, not the whole list.
-  const tasks = useTaskStore((s) => s.tasks);
+  const addCommitment = usePlannerStore((s) => s.addCommitment);
+  const updateCommitment = usePlannerStore((s) => s.updateCommitment);
+  const removeCommitment = usePlannerStore((s) => s.removeCommitment);
+  const addReminder = usePlannerStore((s) => s.addReminder);
+  const removeReminder = usePlannerStore((s) => s.removeReminder);
+  const toggleSubject = usePlannerStore((s) => s.toggleSubject);
+  const toggleWeak = usePlannerStore((s) => s.toggleWeak);
+  const setStudyRatio = usePlannerStore((s) => s.setStudyRatio);
+  const setOnboarded = usePlannerStore((s) => s.setOnboarded);
+  const seedTimetable = usePlannerStore((s) => s.seedTimetable);
+  const toggleOffThisWeek = usePlannerStore((s) => s.toggleOffThisWeek);
+
   const selectedSubject = useFocusStore((s) => s.selectedSubject);
   const currentSessionSeconds = useFocusStore((s) => s.currentSessionSeconds);
   const setSubject = useFocusStore((s) => s.setSubject);
@@ -81,6 +101,21 @@ export function PlannerView() {
   const selectedDate = weekDates[day] ?? new Date();
   const [showOnboarding, setShowOnboarding] = useState(false);
 
+  /**
+   * Only the selected day's analytics, not the whole history.
+   *
+   * The store is keyed by date, so subscribing to the whole thing meant every minute
+   * recorded on *any* day invalidated this screen — including the timeline, which
+   * rebuilds all of its blocks on every render. One day is a stable object reference
+   * that only changes when that day does, so this is the same value with a fraction
+   * of the churn.
+   */
+  const tKey = dayKey(selectedDate);
+  const dayAnalytics = useFocusStore((s) => s.studyAnalytics[tKey] ?? EMPTY_DAY);
+  // Narrow subscription: the timeline and the goal need the day, not the whole list.
+  const tasks = useTaskStore((s) => s.tasks);
+
+
   // Quick-add form state
   const [newLabel, setNewLabel] = useState('');
   const [newStart, setNewStart] = useState('15:00');
@@ -91,7 +126,6 @@ export function PlannerView() {
   const [remSubject, setRemSubject] = useState(enabledSubjects[0] ?? 'Combined Maths');
   const [remTime, setRemTime] = useState('19:00');
 
-  const tKey = dayKey(selectedDate);
   const free = freeMinutesForDay(commitments, day, selectedDate);
 
   /**
@@ -120,7 +154,7 @@ export function PlannerView() {
   // would show a Thursday bar moving on a Sunday.
   const isToday = tKey === todayKey();
   enabledSubjects.forEach((name) => {
-    const db = studyAnalytics[tKey]?.[name] ?? 0;
+    const db = dayAnalytics[name] ?? 0;
     const live = isToday && name === selectedSubject ? currentSessionSeconds : 0;
     const secs = db + live;
     studiedBySubject[name] = secs;

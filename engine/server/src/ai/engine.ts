@@ -624,7 +624,7 @@ export function unanalyzedMessages(limit: number, priorityFirst = true): RawMess
        FROM messages m
        JOIN channels c ON c.id = m.channel_id
        LEFT JOIN analysis a ON a.message_id = m.id
-       WHERE m.created_at >= ?
+       WHERE m.date >= ?
          AND (a.message_id IS NULL OR a.provider = 'error')
        ORDER BY ${order}
        LIMIT ?`,

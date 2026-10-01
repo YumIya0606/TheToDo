@@ -48,16 +48,29 @@ const taskSubViews = [
 ];
 
 export function Sidebar() {
-  const { 
-    sidebarOpen, 
-    currentView, 
-    setView, 
-    openUniversalModal,
-    theme, 
-    toggleTheme 
-  } = useUIStore();
+  /**
+   * Narrow, one value at a time.
+   *
+   * The sidebar is mounted on every screen, so a bare `useUIStore()` meant every
+   * modal opening, every modal closing and every view change re-rendered it — and
+   * the sidebar is on screen exactly when you are navigating. Zustand compares
+   * with `Object.is`, so six selectors cost six identity checks and no re-render
+   * unless one of these six actually changed.
+   */
+  const sidebarOpen = useUIStore((s) => s.sidebarOpen);
+  const currentView = useUIStore((s) => s.currentView);
+  const setView = useUIStore((s) => s.setView);
+  const openUniversalModal = useUIStore((s) => s.openUniversalModal);
+  const theme = useUIStore((s) => s.theme);
+  const toggleTheme = useUIStore((s) => s.toggleTheme);
 
-  const { isActive, toggleFocusMode } = useFocusStore();
+
+  // Two values, taken individually. The focus store carries the whole session and
+  // its study history, and the sidebar is mounted on every screen — so a bare
+  // `useFocusStore()` here meant every recorded study minute re-rendered the
+  // navigation.
+  const isActive = useFocusStore((s) => s.isActive);
+  const toggleFocusMode = useFocusStore((s) => s.toggleFocusMode);
   const [isTasksExpanded, setIsTasksExpanded] = useState(true);
 
   if (!sidebarOpen) return null;

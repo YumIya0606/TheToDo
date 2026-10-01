@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sidebar } from './components/common/Sidebar';
 import { CommandPalette } from './components/common/CommandPalette';
 import { ViewBoundary } from './components/common/ViewBoundary';
@@ -229,29 +229,69 @@ function App() {
     displayedRef.current = displayedProgress;
   }, [displayedProgress]);
 
+  /**
+   * The drain animation, and only while there is something to drain.
+   *
+   * This ran a `requestAnimationFrame` loop unconditionally, on every view, for the
+   * whole life of the app. A rAF loop that never stops is a small but permanent tax
+   * on a hot machine: the browser keeps scheduling frames and repainting even when
+   * the two values are already equal, which is almost always.
+   *
+   * So the loop now *exits* once the animation has settled and is re-armed by the
+   * effect below when there is new work. Nothing is lost — the loop starts again
+   * the moment the target moves — and an idle app now does no per-frame work at all.
+   */
+  const animatingRef = useRef(false);
+
   useEffect(() => {
     let raf = 0;
+    let running = true;
+
     const tickFrame = () => {
       const target = fluidProgressPct;
       const cur = displayedRef.current;
+
       if (target === 0 && cur > 0) {
         // Reset pressed → aggressively drain to empty
         const next = cur - 2.0;
-        setDisplayedProgress(next <= 0 ? 0 : next);
+        const settled = next <= 0;
+        setDisplayedProgress(settled ? 0 : next);
+        if (settled) {
+          animatingRef.current = false;
+          return; // stop scheduling: nothing left to animate
+        }
       } else if (target < cur - 1) {
         // Hour rollover — ease-out drain ~1s
         const next = cur - Math.max(0.5, cur * 0.12);
-        if (next <= target) setDisplayedProgress(target);
-        else setDisplayedProgress(next);
+        if (next <= target) {
+          setDisplayedProgress(target);
+          animatingRef.current = false;
+          return;
+        }
+        setDisplayedProgress(next);
       } else if (Math.abs(target - cur) > 0.01) {
         setDisplayedProgress(target);
+      } else {
+        // Settled. Stop the loop rather than idling at 60fps forever.
+        animatingRef.current = false;
+        return;
       }
-      raf = requestAnimationFrame(tickFrame);
+
+      if (running) raf = requestAnimationFrame(tickFrame);
     };
-    raf = requestAnimationFrame(tickFrame);
-    return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fluidProgressPct]);
+
+    // Only animate when something actually moved, and only while focus mode is on —
+    // this progress is invisible everywhere else.
+    if (isSilentMode && Math.abs(fluidProgressPct - displayedRef.current) > 0.01) {
+      animatingRef.current = true;
+      raf = requestAnimationFrame(tickFrame);
+    }
+
+    return () => {
+      running = false;
+      cancelAnimationFrame(raf);
+    };
+  }, [fluidProgressPct, isSilentMode]);
 
   const todayKeyForDrop = (() => {
     const now = new Date();

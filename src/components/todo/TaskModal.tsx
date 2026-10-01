@@ -28,7 +28,17 @@ const ACADEMIC_TEMPLATES: Record<string, { tags: string[], subtasks: string[] }>
 
 export function TaskModal() {
   const { isTaskModalOpen, closeTaskModal, editingTaskId } = useUIStore();
-  const { addTask, updateTask, getTaskById } = useTaskStore();
+  /**
+ * The three functions this modal needs, taken individually.
+ *
+ * A bare `useTaskStore()` hands back the entire store, so the editor re-rendered
+ * every time any task anywhere changed — including from its own autosave, and
+ * including a booster tap three screens away. The modal edits one record, so it
+ * subscribes to the record and the two functions, and nothing else.
+ */
+const addTask = useTaskStore((s) => s.addTask);
+const updateTask = useTaskStore((s) => s.updateTask);
+const getTaskById = useTaskStore((s) => s.getTaskById);
   
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');

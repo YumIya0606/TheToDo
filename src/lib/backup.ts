@@ -12,13 +12,25 @@ export interface BackupData {
   boosters: unknown;
   /** Study-time analytics from Focus Mode. */
   focus: unknown;
+  /** Tags the student defined, with their colours. */
+  tags: unknown;
   /**
-   * A pointer to the reading engine's data folder, so a restore knows where to
-   * look. The messages themselves are not copied into a JSON backup: they are
-   * re-readable from Telegram at any time, and embedding a database in a
-   * download would make the file enormous and useless on its own.
+   * The reading engine's own configuration and channel list.
+   *
+   * The messages themselves are deliberately *not* copied into a JSON backup: they
+   * are re-readable from Telegram, and embedding a database in a download would
+   * make the file enormous and useless on its own. What is worth carrying is the
+   * configuration — which channels, which provider, which reading window — so a
+   * restore on a new machine does not start from nothing.
+   *
+   * The message history is a folder, and the folder now lives inside the project,
+   * so copying the project copies it too.
    */
-  engine: unknown;
+  engine: {
+    dataDir: string | null;
+    settings?: unknown;
+    channels?: unknown;
+  };
 }
 
 export type SaveMethod = 'tauri' | 'browser' | 'cancelled';
@@ -38,9 +50,9 @@ function section(data: Partial<BackupData>, field: string): unknown {
 
 /**
  * Every persisted key, so a new store cannot be added without appearing in a
- * backup. These five were previously missing, which meant exporting and
- * re-importing silently lost the whole planner, all 460 booster episodes and
- * every hour of study analytics.
+ * backup. These were previously missing, which meant exporting and re-importing
+ * silently lost the whole planner, all 460 booster episodes, every hour of study
+ * analytics and every tag the student had defined.
  */
 const STORAGE_KEYS = {
   tasks: 'thetodo-task-storage',
@@ -51,6 +63,7 @@ const STORAGE_KEYS = {
   planner: 'thetodo-planner-storage',
   boosters: 'thetodo-boosters-v2',
   focus: 'thetodo-focus-storage',
+  tags: 'thetodo-tag-storage',
 } as const;
 
 /**
@@ -70,11 +83,25 @@ export async function collectBackupData(): Promise<BackupData> {
     );
   }
 
-  // Note where the reading engine keeps its messages, so a restore on another
-  // machine can be pointed at the right place.
+  /**
+   * Note where the reading engine keeps its messages, and carry its configuration
+   * across with them.
+   *
+   * The folder is inside the project now, so a copy of the project already contains
+   * the history; what a JSON backup uniquely needs is the setup, because that lives
+   * in the engine's database and nowhere else.
+   */
   try {
-    const { engineDataDir } = await import('./engine');
+    const { engineDataDir, engine, engineAlive } = await import('./engine');
     out.engine = { dataDir: await engineDataDir() };
+    if (await engineAlive()) {
+      const [settings, channels] = await Promise.all([
+        engine.settings().catch(() => undefined),
+        engine.channels().catch(() => undefined),
+      ]);
+      out.engine.settings = settings;
+      out.engine.channels = channels;
+    }
   } catch {
     out.engine = { dataDir: null };
   }
@@ -103,6 +130,7 @@ export function restoreBackupData(data: Partial<BackupData>): string[] {
     { field: 'planner', storageKey: STORAGE_KEYS.planner, stateField: '' },
     { field: 'boosters', storageKey: STORAGE_KEYS.boosters, stateField: '' },
     { field: 'focus', storageKey: STORAGE_KEYS.focus, stateField: '' },
+    { field: 'tags', storageKey: STORAGE_KEYS.tags, stateField: '' },
   ];
 
   const restored: string[] = [];
@@ -127,6 +155,52 @@ export function restoreBackupData(data: Partial<BackupData>): string[] {
   }
 
   return restored;
+}
+
+/**
+ * Push the reading engine's configuration back after a restore.
+ *
+ * Best-effort and separate from the storage writes, because it needs the engine to
+ * be running and the webview to reach it — neither of which is true during a
+ * restore on a fresh machine. The messages are re-readable either way, so failing
+ * here is a smaller loss than failing the whole restore, but it is reported rather
+ * than swallowed.
+ */
+export async function restoreEngineConfig(data: Partial<BackupData>): Promise<string> {
+  const engine = (data.engine ?? {}) as BackupData['engine'];
+  if (!engine?.settings && !engine?.channels) return '';
+
+  try {
+    const { engine: api, engineAlive } = await import('./engine');
+    if (!(await engineAlive())) {
+      return 'Start the reading engine and restore again to bring its settings back.';
+    }
+    if (engine.settings) {
+      const s = engine.settings as Record<string, unknown>;
+      await api.saveSettings({
+        provider: s.provider,
+        model: s.model,
+        batchSize: s.batchSize,
+        autoSyncEnabled: s.autoSyncEnabled,
+        autoSyncMinutes: s.autoSyncMinutes,
+        useLayaTriage: s.useLayaTriage,
+        layaEndpoint: s.layaEndpoint,
+      });
+    }
+    if (Array.isArray(engine.channels)) {
+      const current = (await api.channels()) as Array<{ id: number; enabled: number }>;
+      const wanted = new Map(
+        (engine.channels as Array<{ id: number; enabled: number }>).map((c) => [c.id, c.enabled])
+      );
+      for (const c of current) {
+        if (!wanted.has(c.id) || wanted.get(c.id) === c.enabled) continue;
+        await api.setChannel(c.id, wanted.get(c.id) === 1);
+      }
+    }
+    return 'Channels, provider and reading window restored.';
+  } catch (e) {
+    return `Could not restore the engine settings: ${(e as Error).message}`;
+  }
 }
 
 function browserDownload(jsonString: string) {
@@ -234,10 +308,12 @@ function countItems(data: BackupData): string {
 /**
  * Pick a backup file and put it back.
  *
- * Returns false when the student cancels, so the caller can stay quiet rather
- * than reporting a failure they caused on purpose.
+ * Returns what was restored, so the caller can report it honestly — including the
+ * case where the app's data came back but the engine's settings did not, because the
+ * engine was not running. Returns null when the student cancels, so the caller can
+ * stay quiet rather than reporting a failure they caused on purpose.
  */
-export async function pickAndRestore(): Promise<boolean> {
+export async function pickAndRestore(): Promise<{ stores: number; engineNote: string } | null> {
   const dialog = await import('@tauri-apps/plugin-dialog');
   const fs = await import('@tauri-apps/plugin-fs');
 
@@ -246,7 +322,7 @@ export async function pickAndRestore(): Promise<boolean> {
     multiple: false,
     filters: [{ name: 'JSON', extensions: ['json'] }],
   });
-  if (!filePath) return false;
+  if (!filePath) return null;
 
   const text = await fs.readTextFile(filePath);
   let parsed: Partial<BackupData>;
@@ -263,7 +339,11 @@ export async function pickAndRestore(): Promise<boolean> {
   if (restored.length === 0) {
     throw new Error('That backup contained nothing this app recognises.');
   }
+  // The engine's settings live in its own database, so they are restored after the
+  // reload is scheduled but before the page actually goes — the page is still here.
+  const engineNote = await restoreEngineConfig(parsed);
+
   // Reload so every store rehydrates from what was just written.
   setTimeout(() => window.location.reload(), 400);
-  return true;
+  return { stores: restored.length, engineNote };
 }

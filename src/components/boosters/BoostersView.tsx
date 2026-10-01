@@ -28,7 +28,10 @@ function presetLabel(m: number): string {
 }
 
 export function BoostersView() {
-  const { theme } = useUIStore();
+  // Only the theme. The grid's 460 tiles are memoised on the series, so a re-render
+// of this screen does not re-render them — but a whole-store subscription still
+// made this the heaviest screen to re-render, and the theme is one string.
+const theme = useUIStore((s) => s.theme);
   const [tab, setTab] = useState<Tab>('theory');
   const series = useBoosterStore((s) => selectSeries(s, tab));
 

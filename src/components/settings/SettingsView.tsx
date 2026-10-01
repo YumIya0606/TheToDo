@@ -443,11 +443,13 @@ function DataSection({ onRefresh }: { onRefresh: () => void }) {
     try {
       const { pickAndRestore } = await import('@/lib/backup');
       const r = await pickAndRestore();
-      setMsg(
-        r
-          ? { tone: 'ok', text: 'Restored. The app will reload what changed.' }
-          : null
-      );
+      if (!r) return; // cancelled — say nothing
+      setMsg({
+        tone: r.engineNote && !/restored\.$/.test(r.engineNote) ? 'bad' : 'ok',
+        text: `Restored ${r.stores} section${r.stores === 1 ? '' : 's'}. ${
+          r.engineNote || 'Reload and the app reloads.'
+        }`,
+      });
       onRefresh();
     } catch (e) {
       setMsg({ tone: 'bad', text: (e as Error).message });

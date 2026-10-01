@@ -111,10 +111,25 @@ fn place_qc(window: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), String>
 /// Show the overlay as the mini floating shape (the "seed" form). Emits
 /// `qc-mini` so the webview resets its menu state even if the shortcut was
 /// pressed while the full menu was open.
+///
+/// **Focus is deliberately not taken, and the mini shape is made unfocusable.**
+///
+/// This window is `alwaysOnTop`, so on Windows activating it pulls the taskbar
+/// into view over whatever is fullscreen — the exact thing a student does when
+/// they open a video or a paper in fullscreen and then reach for quick capture.
+/// The taskbar appearing there looks like a bug in the app rather than something
+/// the overlay did, and it is why the window was made unfocusable rather than
+/// merely not-focused.
+///
+/// The mini shape is only a button; the text field arrives when it is expanded,
+/// and that is when focus is taken. So a click on the floating shape still
+/// registers without disturbing fullscreen, and typing works as soon as the menu
+/// is actually open.
 fn show_qc_mini(window: &tauri::WebviewWindow) -> Result<(), String> {
+    // Set before showing, so the very first frame is already inert.
+    let _ = window.set_focusable(false);
     place_qc(window, QC_MINI_W, QC_MINI_H)?;
     window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())?;
     let _ = window.emit("qc-mini", ());
     Ok(())
 }
@@ -122,6 +137,7 @@ fn show_qc_mini(window: &tauri::WebviewWindow) -> Result<(), String> {
 /// Hide the overlay, resetting it to the mini form for next time.
 fn hide_qc(window: &tauri::WebviewWindow) -> Result<(), String> {
     let _ = window.emit("qc-mini", ());
+    let _ = window.set_focusable(false);
     window.hide().map_err(|e| e.to_string())
 }
 
@@ -146,6 +162,10 @@ fn expand_quick_capture(app: tauri::AppHandle) -> Result<(), String> {
         .get_webview_window("quick-capture")
         .ok_or("quick-capture window not found")?;
     place_qc(&window, QC_FULL_W, QC_FULL_H)?;
+    // This is where focus *is* taken, because the menu has a text field and the
+    // student is about to type in it. Making the window focusable again is what
+    // lets that field take a keyboard; the mini shape stays inert.
+    let _ = window.set_focusable(true);
     window.set_focus().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -162,6 +182,11 @@ fn collapse_quick_capture(app: tauri::AppHandle) -> Result<(), String> {
     if !window.is_visible().unwrap_or(false) {
         return Ok(());
     }
+    // Back to inert before the resize, so shrinking the window never has a moment
+    // where an unfocusable-looking shape is still focusable. Focus itself is left
+    // alone: a click-away dismissal must not yank focus back from whatever the
+    // student moved on to.
+    let _ = window.set_focusable(false);
     place_qc(&window, QC_MINI_W, QC_MINI_H)?;
     Ok(())
 }
