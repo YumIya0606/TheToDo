@@ -6,6 +6,8 @@ import { classifyLink, extractLinks, hostOf } from "../telegram/links.js";
 export interface InsertResult {
   fetched: number;
   inserted: number;
+  /** Messages a person wrote, skipped because the group did not send them. */
+  skippedChatter?: number;
   newestId: number;
   oldestId: number;
 }
@@ -17,15 +19,32 @@ export function storeMessages(
   messages: ScrapedMessage[],
 ): InsertResult {
   const now = Date.now();
+
+  /**
+   * Drop anything a person wrote, before it reaches the database.
+   *
+   * Filtering here rather than at read time is deliberate. The engine reads a fixed
+   * window of recent messages; a group chat fills that window with conversation
+   * within a day, and every one of those messages would be sent to the AI as if it
+   * were an announcement. Filtering at the door means the quota is spent on what the
+   * channels actually announced.
+   *
+   * Skipped rather than deleted: a message already in the database is left alone,
+   * because it is harmless once nothing selects it, and re-fetching to prove it was
+   * never a post would be a lot of work for no gain.
+   */
+  const posts = messages.filter((m) => m.isPost !== false);
+  const skipped = messages.length - posts.length;
+
   const insertMsg = db.prepare(`
     INSERT INTO messages
       (channel_id, msg_id, date, edit_date, text, raw_text, has_media, media_kind, media_name,
        media_mime, media_size, is_forwarded, forward_from, views, has_reply, reply_to_id,
-       grouped_id, source, created_at)
+       grouped_id, is_post, post_author, source, created_at)
     VALUES
       (@channel_id, @msg_id, @date, @edit_date, @text, @text, @has_media, @media_kind, @media_name,
        @media_mime, @media_size, @is_forwarded, @forward_from, @views, @has_reply, @reply_to_id,
-       @grouped_id, @source, @created_at)
+       @grouped_id, @is_post, @post_author, @source, @created_at)
     ON CONFLICT(channel_id, msg_id, source) DO UPDATE SET
       text = excluded.text,
       edit_date = excluded.edit_date,
@@ -60,6 +79,8 @@ export function storeMessages(
         has_reply: m.replyToId ? 1 : 0,
         reply_to_id: m.replyToId,
         grouped_id: m.groupedId,
+        is_post: m.isPost === false ? 0 : 1,
+        post_author: m.postAuthor ?? null,
         source,
         created_at: now,
       }) as { id: number } | undefined;
@@ -98,7 +119,7 @@ export function storeMessages(
     }
   });
 
-  tx(messages);
+  tx(posts);
 
   if (newestId > 0) {
     db.prepare("UPDATE channels SET last_scanned_id = MAX(last_scanned_id, ?) WHERE id = ?").run(
@@ -111,6 +132,14 @@ export function storeMessages(
   return {
     fetched: messages.length,
     inserted,
+    /**
+     * How many were a person talking rather than the group announcing something.
+     *
+     * Reported rather than swallowed: a channel where this is a large number every
+     * run is either a group (expected) or something has gone wrong with telling them
+     * apart, and the difference matters.
+     */
+    skippedChatter: skipped,
     newestId,
     oldestId: oldestId === Number.MAX_SAFE_INTEGER ? 0 : oldestId,
   };

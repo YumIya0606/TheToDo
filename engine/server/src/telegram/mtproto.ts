@@ -310,6 +310,37 @@ export interface FetchOptions {
   onProgress?: (got: number) => void;
 }
 
+/**
+ * Did the group send this, or did a person?
+ *
+ * Telegram draws that line in the sender, not in the message: an admin posting
+ * "as the group" makes the group the sender, and anything a student types has the
+ * student as the sender. So the test is simply whether the sender is a user.
+ *
+ * This matters because one of the tuition channels is an open group. Without it the
+ * engine reads the class's own chatter — questions in the chat, "will it be
+ * recorded", links to past papers someone dropped — as if they were announcements,
+ * and then confidently puts the wrong times in the planner.
+ *
+ * Falls back to true when the sender cannot be determined. Guessing "not a post"
+ * would silently discard real announcements, which is the worse of the two mistakes.
+ */
+function isGroupPost(msg: any): boolean {
+  const from = msg?.fromId ?? msg?.senderId;
+  if (!from) return true;
+
+  // A peer that wraps a user is a person. Channel and chat peers are the
+  // conversation itself.
+  if (from.user || from.userId) return false;
+  if (from.channel || from.channelId || from.chat || from.chatId) return true;
+
+  // A post author with no user peer is a post, and the most common shape for a
+  // message sent on behalf of the group.
+  if (msg?.postAuthor) return true;
+
+  return true;
+}
+
 function toScraped(msg: any, username: string): ScrapedMessage {
   const text: string = msg.message ?? msg.text ?? "";
   const mediaKind = msg.photo
@@ -345,6 +376,8 @@ function toScraped(msg: any, username: string): ScrapedMessage {
     views: msg.views ?? null,
     replyToId: msg.replyTo?.replyToMsgId ?? null,
     groupedId: msg.groupedId ?? null,
+    isPost: isGroupPost(msg),
+    postAuthor: msg.postAuthor ?? null,
     links: extractLinks(text).map((l) => ({ url: l.url, kind: l.kind, host: l.host })),
   };
 }

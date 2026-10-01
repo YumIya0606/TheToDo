@@ -48,6 +48,21 @@ ensureColumn("analysis", "question_numbers", "TEXT");
 ensureColumn("analysis", "booster_kind", "TEXT");
 ensureColumn("analysis", "booster_episode", "INTEGER");
 
+/**
+ * Whether the channel or group itself sent a message.
+ *
+ * One of the tuition channels is an open group, so its announcements share a stream
+ * with students talking to each other. Telegram marks the difference in the sender,
+ * and until this was recorded there was nothing in the database to tell them apart
+ * by — so the engine read the group's own conversation as a timetable.
+ *
+ * Defaults to 1 because every message already stored came from a channel view or
+ * from a public web preview, both of which only ever show posts. Existing rows are
+ * therefore treated correctly rather than being swept away.
+ */
+ensureColumn("messages", "is_post", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("messages", "post_author", "TEXT");
+
 /* ------------------------------------------------------------------ settings */
 
 export function getSetting<T = unknown>(key: string, fallback: T): T {

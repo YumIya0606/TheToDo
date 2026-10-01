@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { appToday } from '@/lib/today';
 import { persist } from 'zustand/middleware';
 import type { Commitment, StudyReminder } from '@/types';
 import { seedCommitments } from '@/lib/seedTimetable';
@@ -254,9 +255,14 @@ export function fmtMinutes(min: number): string {
   return `${h}h ${r}m`;
 }
 
+/**
+ * Today, in the timezone the tuition calendar uses.
+ *
+ * The same answer `dayKey()` gives, and the same answer `todayISO()` gives. They
+ * used to be three separate functions each reading the machine's clock, which is
+ * how the planner and the engine end up disagreeing about which day a class is on.
+ * One of them is now the definition and the other two defer to it.
+ */
 export function todayKey(): string {
-  const now = new Date();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${mm}-${dd}`;
+  return appToday();
 }

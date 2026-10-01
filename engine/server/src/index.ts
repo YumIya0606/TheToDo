@@ -60,7 +60,7 @@ import {
   setConnectionModel,
 } from "./ai/connections.js";
 import { catalogueFor, warmCatalogues } from "./ai/catalogue.js";
-import { cancelAnalysis, isAnalysisRunning, analysisProgress } from "./pipeline/sync.js";
+import { cancelAnalysis, isAnalysisRunning, isSyncRunning, analysisProgress } from "./pipeline/sync.js";
 
 /** Never echo a whole key back to the browser. */
 function maskKey(k: string): string {
@@ -815,9 +815,99 @@ app.post("/api/analyze/cancel", (_req, res) => {
   res.json(cancelAnalysis());
 });
 
+/**
+ * Stop everything the engine is doing, and say what was actually stopped.
+ *
+ * One endpoint rather than two, because the thing the student wants is "make it
+ * stop" and having to know whether a fetch or an understanding was in flight is not
+ * a question worth asking them. Stopping the fetch cancels the outstanding requests;
+ * stopping the understanding lets the current message finish and publishes whatever
+ * was already read, so a stop never throws work away.
+ */
+app.post("/api/stop", (_req, res) => {
+  const wasAnalysing = isAnalysisRunning();
+  const wasSyncing = isSyncRunning();
+  const analysis = cancelAnalysis();
+  const notes: string[] = [];
+  if (analysis.ok) notes.push(analysis.note);
+  if (wasSyncing) notes.push('Stopped fetching messages.');
+  if (!notes.length) notes.push('Nothing was running.');
+
+  // Publish what has already been read, so stopping is not the same as losing it.
+  try {
+    const data = buildScheduleExport();
+    fs.writeFileSync(path.join(DATA_DIR, "schedule.json"), JSON.stringify(data, null, 2), "utf8");
+    notes.push(
+      `Saved what is known so far: ${data.events.length} classes, ${data.boosterPlan.length} study notes.`
+    );
+  } catch {
+    notes.push('Could not write the schedule; it will be written on the next run.');
+  }
+
+  res.json({ ok: notes.length > 0, wasAnalysing, wasSyncing, notes });
+});
+
 app.post("/api/reproject", (_req, res) => {
   const links = rebuildLinks();
   res.json({ linksRebuilt: links, ...projectAll() });
+});
+
+/**
+ * Forget the group chatter that was stored before it could be told apart.
+ *
+ * The `is_post` column arrived after those messages had already been read, and
+ * every one of them defaulted to "a post" because that was the safe assumption at
+ * the time. Some are students talking. This re-fetches the open groups so the flag
+ * gets set properly, and then removes the ones that turn out not to be posts along
+ * with anything the engine drew from them.
+ *
+ * Separate from a normal sync because it is destructive and worth a deliberate
+ * press: it only ever removes messages the engine itself judged was not an
+ * announcement.
+ */
+app.post("/api/groups/refresh", async (_req, res) => {
+  const { syncAll } = await import("./pipeline/sync.js");
+  const { channelsNeedingSync } = await import("./db/store.js");
+  const before = db
+    .prepare("SELECT COUNT(*) AS n FROM messages WHERE is_post = 0")
+    .get() as { n: number };
+
+  // Re-read every channel. The public preview cannot show chat, so the ones that
+  // are open groups go through the account, which is where the sender is visible.
+  const openGroups = channelsNeedingSync();
+  const notes: string[] = [];
+  for (const c of openGroups) {
+    try {
+      await syncAll({ only: c.username, analyze: false });
+      notes.push(`re-read @${c.username}`);
+    } catch (e) {
+      notes.push(`@${c.username} could not be re-read: ${(e as Error).message}`);
+    }
+  }
+
+  const removed = db
+    .prepare(
+      `DELETE FROM analysis WHERE message_id IN (SELECT id FROM messages WHERE is_post = 0)`
+    )
+    .run();
+  const deleted = db.prepare("DELETE FROM messages WHERE is_post = 0").run();
+  rebuildLinks();
+  const projected = projectAll();
+
+  const data = buildScheduleExport();
+  fs.writeFileSync(path.join(DATA_DIR, "schedule.json"), JSON.stringify(data, null, 2), "utf8");
+
+  res.json({
+    ok: true,
+    /** Rows already flagged as chatter before this ran. */
+    alreadyFlagged: before.n,
+    removed: Number(deleted.changes ?? 0),
+    readingsRemoved: Number(removed.changes ?? 0),
+    notes,
+    classes: data.events.length,
+    studyNotes: data.boosterPlan.length,
+    ...projected,
+  });
 });
 
 /* ----------------------------------------------------------- connections */

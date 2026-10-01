@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { appToday } from '@/lib/today';
 import { persist } from 'zustand/middleware';
 
 interface FocusState {
@@ -70,8 +71,16 @@ interface FocusState {
   repairAnalytics: () => { removedEmpty: number; removedInvalid: number; merged: number };
 }
 
-/** The one place a date key is made. Everything else goes through this. */
-export function dayKey(d: Date = new Date()): string {
+/**
+ * The one place a date key is made. Everything else goes through this.
+ *
+ * Called with no argument — which is nearly always how it is used — it returns the
+ * engine's idea of today rather than the machine's, so a date written here is
+ * written in the timezone the tuition calendar uses. An explicit date is formatted
+ * as given, because that is a day the caller is pointing at, not asking about.
+ */
+export function dayKey(d?: Date): string {
+  if (!d) return appToday();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
   return `${d.getFullYear()}-${mm}-${dd}`;

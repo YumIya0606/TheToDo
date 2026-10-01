@@ -535,8 +535,17 @@ function BoosterPanel() {
     )}
 
       {/* Episode grid. A missing series renders an explanation rather than an
-          empty box, so "nothing here" is never ambiguous. */}
-      <div className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-white/5 bg-white/[0.02] p-2 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
+          empty box, so "nothing here" is never ambiguous.
+
+          `will-change: scroll-position` is the important part here. This window is
+          transparent and always-on-top, so Windows has to recomposite the whole
+          surface as it scrolls rather than only the part that moved. Telling the
+          compositor the scroll is the only thing changing lets it skip that; without
+          it, scrolling the grid stutters in a way it does not on the main window. */}
+      <div
+        style={{ willChange: 'scroll-position' }}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain rounded-xl border border-white/5 bg-white/[0.02] p-2 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]"
+      >
         {!series ? (
           <div className="h-full grid place-items-center px-4 text-center">
             <div className="space-y-1.5">

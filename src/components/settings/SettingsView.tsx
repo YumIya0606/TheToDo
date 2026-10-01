@@ -19,6 +19,8 @@ import { ChannelsPanel } from '@/components/classes/ChannelsPanel';
 import { EngineConnectionsPanel } from './EngineConnectionsPanel';
 import { TelegramCredentials, TelegramSignIn } from '@/components/telegram-creds';
 import { ReadingWindowControl } from './ReadingWindowControl';
+import { GroupChatterNote } from './GroupChatterNote';
+import { EngineStatus } from '@/components/classes/EngineStatus';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
 import { usePlannerStore, commitmentDuration } from '@/stores/plannerStore';
@@ -107,12 +109,14 @@ export function SettingsView() {
             >
               {section === 'channels' && (
                 <div className="space-y-6">
+                  <EngineStatus onFinished={feed.refresh} />
                   <ReadingWindowControl
                     onChanged={() => {
                       feed.refresh();
                       setEngineVersion((v) => v + 1);
                     }}
                   />
+                  <GroupChatterNote onChanged={feed.refresh} />
                   <ChannelsPanel onChanged={feed.refresh} onOpenSettings={() => setSection('connections')} />
                 </div>
               )}

@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { engine, engineAlive, type EngineChannelStats, type EngineState } from '@/lib/engine';
+import { EngineStatus } from './EngineStatus';
 import { cn } from '@/lib/utils';
 
 interface EngineChannel {
@@ -159,6 +160,11 @@ export function ChannelsPanel({
 
   return (
     <div className="space-y-3">
+      {/* What the engine is doing, and a way to stop it. Above the channels rather
+          than buried, because it answers the question that is actually asked: is
+          this thing working, and can I make it stop. */}
+      <EngineStatus onFinished={onChanged} />
+
       {/* connection + totals */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5">
         <div

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { setEngineToday } from './today';
 
 /**
  * Talking to the reading engine.
@@ -61,7 +62,36 @@ export interface EngineState {
   };
   channels?: Array<{ id: number; username: string; title: string; subject: string; teacher: string; kind: string; accent: string; enabled: number; last_sync_at: number | null; last_scanned_id: number; member_count: number | null }>;
   readingWindow?: ReadingWindow;
+  /**
+   * The engine's own answer to "what day is it", in Colombo time.
+   *
+   * The app takes its idea of today from here rather than from the machine clock,
+   * because the tuition calendar is in Colombo and the two must not disagree.
+   */
+  now?: { date: string; time: string; label: string };
   [k: string]: unknown;
+}
+
+/** How far a reading run has got, as the engine reports it. */
+export interface AnalysisProgress {
+  running: boolean;
+  /** Messages to process in this run. */
+  total: number;
+  processed: number;
+  /** Of those, how many were actually understood. */
+  ok: number;
+  failed: number;
+  rateLimited: number;
+  remaining: number;
+  perMinute: number;
+  etaSeconds: number;
+  connection: string | null;
+  model: string | null;
+  /** Set when a run stopped early, with the reason in words. */
+  problem: string | null;
+  lastMessage: string | null;
+  /** Messages fetched but not yet read. */
+  waiting: number;
 }
 
 /** Per-channel reading coverage, from the engine's own SQL. */
@@ -106,7 +136,13 @@ async function call(path: string, method = 'GET', body?: unknown): Promise<any> 
     method,
     body: body === undefined ? null : JSON.stringify(body),
   });
-  return text ? JSON.parse(text) : null;
+  const parsed = text ? JSON.parse(text) : null;
+  // Every state response carries the engine's date. Taking it here means the app's
+  // idea of today follows the tuition calendar rather than the machine's timezone,
+  // without each caller having to remember to look.
+  const now = parsed?.now?.date;
+  if (typeof now === 'string') setEngineToday(now);
+  return parsed;
 }
 
 export const engine = {
@@ -119,8 +155,26 @@ export const engine = {
   /** Read new messages and understand them in one go, when you want to wait. */
   syncAndUnderstand: (only?: string) => call('/api/sync', 'POST', only ? { only, analyze: true } : { analyze: true }),
   analyze: () => call('/api/analyze', 'POST', {}),
-  analysis: () => call('/api/analysis'),
+  analysis: () => call('/api/analysis') as Promise<AnalysisProgress>,
   cancelAnalyze: () => call('/api/analyze/cancel', 'POST', {}),
+
+  /**
+   * Stop everything, whatever is in flight.
+   *
+   * One call rather than two, because "make it stop" is not a question worth
+   * asking anyone which of a fetch or an understanding they meant. Stopping never
+   * discards work already done, and says what it caught.
+   */
+  stop: () => call('/api/stop', 'POST', {}) as Promise<{ ok: boolean; notes: string[] }>,
+
+  /** Re-read the open groups so announcements can be told from chatter, then clear the chatter. */
+  refreshGroups: () =>
+    call('/api/groups/refresh', 'POST', {}) as Promise<{
+      removed: number;
+      alreadyFlagged: number;
+      notes: string[];
+      classes: number;
+    }>,
   dashboard: () => call('/api/dashboard'),
   events: () => call('/api/events'),
   messages: (limit = 60) => call(`/api/messages?limit=${limit}`),

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { appToday } from '@/lib/today';
 import type { StudyPointer } from '@/stores/boosterStore';
 
 /**
@@ -158,11 +159,15 @@ export function isUpcoming(event: RadarEvent, today: string): boolean {
   return (event.date ?? '') >= today && event.status !== 'cancelled' && event.status !== 'completed';
 }
 
+/**
+ * Today, as YYYY-MM-DD, in the timezone the tuition calendar actually uses.
+ *
+ * Delegates rather than reading the local clock, because the engine decides what
+ * "today" means in Colombo time and the two must not disagree — a class in the
+ * wrong day is worse than a missing one, and the daily goal is measured against it.
+ */
 export function todayISO(): string {
-  const d = new Date();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${mm}-${dd}`;
+  return appToday();
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

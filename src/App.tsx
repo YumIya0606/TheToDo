@@ -28,7 +28,9 @@ import { useTaskStore } from './stores/taskStore';
 import { useNoteStore } from './stores/noteStore';
 import { usePlannerStore } from './stores/plannerStore';
 import { useBoosterStore } from './stores/boosterStore';
-import { sendNotification, isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
+import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
+import { notify } from './lib/notify';
+import { appToday } from './lib/today';
 import { emit, listen } from '@tauri-apps/api/event';
 import { applyBoosterChangeWithStudy } from './lib/boosterStudy';
 import type { BoosterAction } from './stores/boosterStore';
@@ -59,58 +61,55 @@ function DueWatcher() {
   const markReminderFired = usePlannerStore((s) => s.markReminderFired);
 
   useEffect(() => {
+    /**
+     * Nudge anything that has come due.
+     *
+     * It used to compare the task's due time to the clock down to the minute, and
+     * this runs once a minute. That only works if the poll happens to land inside
+     * the right minute: suspend the laptop, or let the interval drift, and a task
+     * due at 19:00 is simply never mentioned — not late, never, because the moment
+     * has passed and nothing looks back. A reminder you can miss by closing a lid is
+     * not a reminder.
+     *
+     * So this asks whether something is *overdue and still unsaid*, within a window,
+     * and remembers the day it said it. That fires when it should, never repeats,
+     * and a task that came due while the app was closed is waiting when it reopens.
+     */
     const checkDueTasks = () => {
+      const currentDate = appToday();
       const now = new Date();
-      const currentTime = now.toTimeString().slice(0, 5); // "HH:mm"
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const day = String(now.getDate()).padStart(2, '0');
-      const currentDate = `${year}-${month}-${day}`; // "YYYY-MM-DD"
+      const minutesNow = now.getHours() * 60 + now.getMinutes();
+      /** How late is still worth mentioning. Beyond this it is just in the list. */
+      const GRACE_MINUTES = 90;
 
       tasks.forEach((task) => {
-        if (task.isScheduled && task.dueDate === currentDate && task.dueTime === currentTime && !task.notified) {
-          // a) In-App Toast
-          showInAppToast(`⏰ Task Reminder: ${task.title}`);
+        if (!task.isScheduled || !task.dueTime || task.notified) return;
+        if (task.dueDate !== currentDate) return;
+        const [h, m] = task.dueTime.split(':').map(Number);
+        if (Number.isNaN(h) || Number.isNaN(m)) return;
 
-          // b) Native OS Notification (best-effort)
-          try {
-            const result = sendNotification({
-              title: 'Task Due',
-              body: `${task.title} is scheduled for ${task.dueTime}`,
-              icon: "icon.png",
-              sound: "Default"
-            }) as unknown as Promise<void> | void;
-            if (result && typeof (result as Promise<void>).catch === 'function') {
-              (result as Promise<void>).catch((err) => console.error('OS notification failed:', err));
-            }
-          } catch (err) {
-            console.error('OS notification failed:', err);
-          }
+        const late = minutesNow - (h * 60 + m);
+        // Late enough to matter, and not so late that it is old news.
+        if (late < 0 || late > GRACE_MINUTES) return;
 
-          // c) Mark as notified immediately so it never fires again
-          markTaskNotified(task.id);
-        }
+        showInAppToast(`⏰ Task Reminder: ${task.title}`);
+        void notify('Task due', `${task.title} — scheduled for ${task.dueTime}`);
+
+        // Marked straight away, so a slow notification cannot make it fire twice.
+        markTaskNotified(task.id);
       });
 
-      // Study reminders from the planner — fire once per day, each at its HH:mm.
+      // Study reminders from the planner — once a day each, within the same window
+      // for the same reason.
       reminders.forEach((reminder) => {
-        if (reminder.time !== currentTime) return;
         if (reminder.lastFiredDate === currentDate) return;
+        const [h, m] = reminder.time.split(':').map(Number);
+        if (Number.isNaN(h) || Number.isNaN(m)) return;
+        const late = minutesNow - (h * 60 + m);
+        if (late < 0 || late > GRACE_MINUTES) return;
 
         showInAppToast(`📚 Reminder: Time for ${reminder.subject}`);
-        try {
-          const result = sendNotification({
-            title: 'Study Reminder',
-            body: `${reminder.subject} — ${reminder.message || 'Time to study'}`,
-            icon: 'icon.png',
-            sound: 'Default',
-          }) as unknown as Promise<void> | void;
-          if (result && typeof (result as Promise<void>).catch === 'function') {
-            (result as Promise<void>).catch((err) => console.error('OS notification failed:', err));
-          }
-        } catch (err) {
-          console.error('OS notification failed:', err);
-        }
+        void notify('Study reminder', reminder.message || `Time to study ${reminder.subject}`);
         markReminderFired(reminder.id, currentDate);
       });
     };

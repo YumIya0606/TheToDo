@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { BoosterEpisode } from '@/stores/boosterStore';
@@ -31,10 +31,8 @@ const Chip = memo(function Chip({ num, minutes, watched, missed, selected, light
       type="button"
       onClick={() => onSelect(num)}
       title={`Episode ${num} · ${durationLabel(minutes)}${watched ? ' · watched' : ' · not watched'} · click to edit`}
-      // Off-screen tiles skip rendering entirely — keeps 300+ episodes smooth.
-      style={{ contentVisibility: 'auto', containIntrinsicSize: size === 'sm' ? '28px 34px' : '44px 40px' }}
       className={cn(
-        'shrink-0 rounded-lg font-semibold tabular-nums transition-colors duration-150 select-none flex flex-col items-center justify-center leading-none',
+        'shrink-0 rounded-lg font-semibold tabular-nums select-none flex flex-col items-center justify-center leading-none',
         size === 'sm' ? 'h-7 w-[34px] text-[10px]' : 'h-11 w-10 text-xs',
         selected
           ? light
@@ -61,6 +59,21 @@ const Chip = memo(function Chip({ num, minutes, watched, missed, selected, light
     </button>
   );
 });
+
+/**
+ * Episodes per row.
+ *
+ * The grid is chunked into rows so off-screen rows can be skipped wholesale, which
+ * is what makes scrolling this smooth.
+ *
+ * It used to put `content-visibility: auto` on all 460 tiles instead. That works
+ * for rendering but costs an intersection check per element on *every scroll frame*,
+ * and 460 of them is enough to make a scroll stutter — visibly so in the Quick
+ * Capture overlay, which is a transparent always-on-top window and therefore has to
+ * recomposite as it scrolls. Roughly twenty rows is the same work turned around
+ * twenty times instead of four hundred and sixty.
+ */
+const PER_ROW = 24;
 
 /** The "+" tile — sits right after the last episode, expands into a length picker. */
 function AddTile({
@@ -120,22 +133,54 @@ interface GridProps {
 export const BoosterGrid = memo(function BoosterGrid({
   episodes, highest, light, size = 'md', selected, onSelect, onAdd,
 }: GridProps) {
+  // One pass to chunk by row, rather than slicing inside the render.
+  const rows = useMemo(() => {
+    const out: BoosterEpisode[][] = [];
+    for (let i = 0; i < episodes.length; i += PER_ROW) {
+      out.push(episodes.slice(i, i + PER_ROW));
+    }
+    return out;
+  }, [episodes]);
+
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {episodes.map((e) => (
-        <Chip
-          key={e.num}
-          num={e.num}
-          minutes={e.minutes}
-          watched={e.watched}
-          missed={highest > 0 && !e.watched && e.num < highest}
-          selected={selected === e.num}
-          light={light}
-          size={size}
-          onSelect={onSelect}
-        />
+    <div className="flex flex-col gap-1.5">
+      {rows.map((row, r) => (
+        <div
+          key={r}
+          // Off-screen rows are skipped wholesale. The intrinsic size keeps the
+          // scrollbar honest while they are skipped, so the bar does not jump.
+          style={{
+            contentVisibility: 'auto',
+            containIntrinsicSize: size === 'sm' ? '28px' : '44px',
+          }}
+          className="flex flex-wrap gap-1.5"
+        >
+          {row.map((e) => (
+            <Chip
+              key={e.num}
+              num={e.num}
+              minutes={e.minutes}
+              watched={e.watched}
+              missed={highest > 0 && !e.watched && e.num < highest}
+              selected={selected === e.num}
+              light={light}
+              size={size}
+              onSelect={onSelect}
+            />
+          ))}
+          {/* The "+" tile follows the last episode, so it lives on the last row. */}
+          {onAdd && r === rows.length - 1 && (
+            <AddTile light={light} size={size} onAdd={onAdd} />
+          )}
+        </div>
       ))}
-      {onAdd && <AddTile light={light} size={size} onAdd={onAdd} />}
+      {/* A grid with no episodes still needs somewhere for "+", or a new series
+          could not be started at all. */}
+      {onAdd && rows.length === 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          <AddTile light={light} size={size} onAdd={onAdd} />
+        </div>
+      )}
     </div>
   );
 });

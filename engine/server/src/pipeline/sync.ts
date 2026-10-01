@@ -33,6 +33,14 @@ export interface SyncProgress {
   inserted: number;
   analyzed: number;
   errors: string[];
+  /**
+   * Things that went as intended but are worth saying.
+   *
+   * Separate from `errors` because being ignored is not a failure: an open group
+   * throws away most of what it fetches on purpose, and reporting that as a problem
+   * would train the student to ignore the errors that matter.
+   */
+  notes: string[];
   startedAt: number | null;
   finishedAt: number | null;
 }
@@ -45,6 +53,7 @@ export const progress: SyncProgress = {
   inserted: 0,
   analyzed: 0,
   errors: [],
+  notes: [],
   startedAt: null,
   finishedAt: null,
 };
@@ -117,6 +126,7 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
   progress.inserted = 0;
   progress.analyzed = 0;
   progress.errors = [];
+  progress.notes = [];
   progress.phase = "fetching";
   emit();
 
@@ -201,6 +211,16 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
       inserted = res.inserted;
       progress.fetched += fetched;
       progress.inserted += inserted;
+      if (res.skippedChatter) {
+        // Worth saying out loud rather than treating as a silent success: a large
+        // number is expected for an open group, and a zero would mean the filter
+        // is not actually working.
+        progress.notes.push(
+          `@${channel.username}: ignored ${res.skippedChatter} message${
+            res.skippedChatter === 1 ? '' : 's'
+          } written by group members, not announcements.`
+        );
+      }
       logSync(channel.id, started, true, fetched, inserted, mode);
     } catch (err) {
       if (err instanceof PreviewDisabledError) {
@@ -247,6 +267,8 @@ export interface QueueResult {
   usedAi: number;
   remaining: number;
   lastError: string | null;
+  /** What the export the run just published now contains, for the progress panel. */
+  exported?: string;
   advice: { headline: string; detail: string; action: string; severity: string } | null;
 }
 
@@ -442,6 +464,36 @@ export async function runAnalysisQueue(
           : null),
   );
 
+  /**
+   * Write the export the moment the run ends, however it ended.
+   *
+   * This was the single reason the app looked broken: the engine read messages and
+   * produced perfectly good classes, wrote them to its own tables, and the desktop
+   * app went on reading a `schedule.json` that had been written hours earlier. The
+   * two halves only ever met when something happened to call the export, and
+   * nothing did — so "understood 72 messages" and "Classes shows nothing" were both
+   * true at the same time.
+   *
+   * Doing it here rather than in the app means the file cannot go stale behind the
+   * app's back: whatever ran, the app can always read the latest. A run that was
+   * cancelled also writes, so a partial run is visible rather than the student
+   * waiting on a result that was never published.
+   */
+  let exportNote = "";
+  try {
+    const { buildScheduleExport } = await import("./export.js");
+    const { SCHEDULE_FILE } = await import("../paths.js");
+    const { writeFileSync } = await import("node:fs");
+    const data = buildScheduleExport();
+    writeFileSync(SCHEDULE_FILE, JSON.stringify(data, null, 2), "utf8");
+    exportNote = `${data.events.length} classes, ${data.boosterPlan.length} study notes`;
+  } catch (err) {
+    // Never fail a completed run because the export could not be written: the
+    // analysis is the expensive part and it has already happened. The app reads
+    // the previous file, and the reason is recorded rather than swallowed.
+    exportNote = `could not write the export: ${(err as Error).message}`;
+  }
+
   return {
     processed,
     failed,
@@ -449,6 +501,7 @@ export async function runAnalysisQueue(
     usedAi,
     remaining,
     lastError,
+    exported: exportNote,
     // A run that got through without a single failure means the previous
     // problem is gone, so the banner is cleared rather than left to expire.
     advice: lastError ? advise(lastError) : null,
@@ -554,16 +607,36 @@ function finishAnalysis(problem: string | null): void {
 let cancelRequested = false;
 
 /** Ask a running analysis queue to stop after the message in flight. */
-export function cancelAnalysis(): { ok: boolean } {
-  if (!analysisProgress.running) return { ok: false };
+export function cancelAnalysis(): { ok: boolean; note: string } {
+  if (!analysisProgress.running) {
+    return { ok: false, note: 'Nothing is running, so there was nothing to stop.' };
+  }
   cancelRequested = true;
-  analysisProgress.problem = "Stopped at your request. Nothing is lost: run Analyse again to carry on.";
+  // Said immediately rather than only at the end, so the button's effect is visible
+  // at once. The run finishes its current message and then stops; whatever it has
+  // already read is kept and already published.
+  analysisProgress.problem = 'Stopping now. Anything already read is kept and shown.';
   emit();
-  return { ok: true };
+  return {
+    ok: true,
+    note: 'Stopping after this message. Everything read so far is kept, and picking up again later carries on from here.',
+  };
 }
 
 export function isAnalysisRunning(): boolean {
   return analysisProgress.running;
+}
+
+/**
+ * Whether a fetch is in flight.
+ *
+ * Separate from the analysis because they are two different things to interrupt: a
+ * fetch can be cancelled outright, while an understanding run lets the message it is
+ * on finish and then stops. A stop button that reports which one it caught is
+ * honest about what happened.
+ */
+export function isSyncRunning(): boolean {
+  return progress.running;
 }
 
 /* --------------------------------------------------------------- scheduler */

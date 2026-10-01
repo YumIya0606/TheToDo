@@ -20,6 +20,21 @@ export interface ScrapedMessage {
   views: number | null;
   replyToId: number | null;
   groupedId: number | null;
+  /**
+   * True when the channel or group itself sent this, false when a person did.
+   *
+   * One of the tuition channels is an open group, so its announcements arrive in
+   * the same stream as students talking to each other. Telegram marks the
+   * difference: a post sent by the group has the group as its sender, a chat
+   * message has the person. Without recording it there is no way to tell them
+   * apart, and the engine ends up trying to read a class discussion as a timetable.
+   *
+   * The public web preview only ever shows posts — it is the channel view, not the
+   * chat — so it is always true here.
+   */
+  isPost: boolean;
+  /** The name shown on a post sent anonymously, or on behalf of an admin. */
+  postAuthor?: string | null;
   links: Array<{ url: string; kind: string; host: string }>;
 }
 
@@ -151,6 +166,12 @@ export function parsePreviewPage(html: string, username: string): ScrapePage {
       views,
       replyToId,
       groupedId,
+      // The public web preview is the channel view, not the chat: Telegram only
+      // renders posts there, so anything on this page was sent by the channel or
+      // group itself. Stated rather than left undefined so the ingestion filter
+      // treats it the same way it treats a confirmed post from MTProto.
+      isPost: true,
+      postAuthor: node.find(".tgme_widget_message_from_author").first().text()?.trim() || null,
       links: extractLinks(text).map((l) => ({ url: l.url, kind: l.kind, host: l.host })),
     });
   });

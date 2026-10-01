@@ -77,6 +77,36 @@ describe('animation only runs while it is animating', () => {
     expect(loop).toMatch(/isSilentMode\s*&&/);
   });
 
+  /**
+   * A reminder must not be missable.
+   *
+   * It compared the due time to the clock down to the minute, and the poll runs
+   * once a minute — so it only fired if the poll landed inside the right minute.
+   * Suspend the laptop and a task due at 19:00 is never mentioned at all, because
+   * the moment has passed and nothing looks back. Asking "is it overdue and still
+   * unsaid" within a window cannot miss.
+   */
+  it('a due reminder cannot be missed by the poll drifting', () => {
+    const at = app.indexOf('const checkDueTasks');
+    expect(at).toBeGreaterThan(-1);
+    const body = app.slice(at, at + 2600);
+    // No exact-match against the current clock reading.
+    expect(body).not.toMatch(/dueTime === currentTime/);
+    expect(body).not.toMatch(/reminder\.time !== currentTime/);
+    // A grace window, and a guard so it cannot fire before it is due.
+    expect(body).toMatch(/GRACE_MINUTES/);
+    expect(body).toMatch(/late < 0 \|\| late > GRACE_MINUTES/);
+  });
+
+  it('notifications go through the wrapper that survives a browser', () => {
+    // Calling the plugin directly throws outside Tauri, which is how a reminder
+    // took the whole interval down during development.
+    const at = app.indexOf('const checkDueTasks');
+    const body = app.slice(at, at + 2600);
+    expect(body).not.toContain('sendNotification');
+    expect(body).toContain('notify(');
+  });
+
   it('no screen holds a whole store with no selector', () => {
     /**
      * A bare `useTaskStore()` returns the entire store, so one edit re-renders every
@@ -175,6 +205,48 @@ describe('the app does not poll the reading engine', () => {
 
 describe('the reading window bounds the work', () => {
   const engine = read('engine/server/src/ai/engine.ts');
+  const store = read('engine/server/src/db/store.ts');
+  const mtproto = read('engine/server/src/telegram/mtproto.ts');
+  const sync = read('engine/server/src/pipeline/sync.ts');
+
+  /**
+   * The engine has to publish what it read, or the app reads a file from hours ago
+   * and looks broken while everything is working.
+   *
+   * This is the single reason the app showed nothing: the engine read messages,
+   * produced good classes, wrote them to its own tables, and nobody ever called the
+   * export. Doing it at the end of the run rather than trusting the app to remember
+   * is what makes it impossible for the two halves to drift apart.
+   */
+  it('publishes the export itself when a run ends', () => {
+    const at = sync.indexOf('export async function runAnalysisQueue');
+    expect(at).toBeGreaterThan(-1);
+    const body = sync.slice(at, at + 14000);
+    expect(body).toContain('buildScheduleExport');
+    expect(body).toContain('SCHEDULE_FILE');
+  });
+
+  /**
+   * One of the channels is an open group, so its announcements share a stream with
+   * students talking to each other. Nothing in the database recorded who sent a
+   * message, so the engine was reading the class's own chatter as a timetable.
+   */
+  it('tells a group announcement from a member talking', () => {
+    expect(mtproto).toMatch(/function isGroupPost/);
+    // A user peer is a person; anything else is the conversation itself.
+    expect(mtproto).toMatch(/from\.user \|\| from\.userId/);
+    // And it is filtered before storage, so the quota is never spent on chatter.
+    expect(store).toMatch(/messages\.filter\(\(m\) => m\.isPost !== false\)/);
+    expect(store).toMatch(/is_post: m\.isPost === false \? 0 : 1/);
+  });
+
+  it('never deletes messages when narrowing anything', () => {
+    // The group-cleanup route may remove chatter, and only chatter.
+    const at = sync.indexOf('export async function runAnalysisQueue');
+    const pruning = sync.slice(at, at + 14000);
+    expect(pruning).not.toMatch(/DELETE FROM messages/);
+  });
+
 
   /**
    * The window has to be applied where messages are *selected*, not only where they
