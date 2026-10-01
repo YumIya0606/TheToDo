@@ -36,6 +36,7 @@ import { InAppToastHost, showInAppToast } from './components/common/InAppToast';
 import { FocusWaterShader } from './components/common/FocusWaterShader';
 import { AnalyticsModal } from './components/common/AnalyticsModal';
 import { useScheduleFeed } from './lib/useSchedule';
+import { useEngineAutostart } from './lib/useEngineAutostart';
 import { reconcileClassWork } from './lib/classRadarTasks';
 import type { ScheduleExport } from './lib/classRadar';
 import { cn } from './lib/utils';
@@ -211,6 +212,16 @@ function App() {
     }
   }, []);
   const feed = useScheduleFeed(onScheduleRead);
+
+  /**
+   * The reading engine starts with the app.
+   *
+   * It used to have to be started by hand from Settings, so every session opened
+   * on a panel saying "not running" and a wait. This is fire-and-forget: nothing
+   * above it waits, so the app is usable immediately and the engine-backed panels
+   * fill in when it answers.
+   */
+  useEngineAutostart();
 
   // Study analytics modal
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);

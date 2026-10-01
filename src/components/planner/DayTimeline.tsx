@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Moon, Sun, Sunrise, Sparkles } from 'lucide-react';
+import { Sunrise, Check } from 'lucide-react';
 import type { Commitment, Task } from '@/types';
 import { dayCommitments, commitmentDuration } from '@/stores/plannerStore';
 import { cn } from '@/lib/utils';
@@ -8,30 +8,35 @@ import { cn } from '@/lib/utils';
 /**
  * The day, drawn as a day.
  *
- * The planner answered "how much free time" and "how much study". It did not
- * answer "when". A student deciding what to do at 16:00 needs to see the shape of
- * the afternoon — where the gaps are, whether the free stretch is long enough to
- * sit down for two hours, and where the study has to fit around a class.
+ * The first version of this answered "how much free time" in a second column of
+ * numbers and was not much use. What a student actually wants at 16:00 is the shape
+ * of the afternoon: where the gaps are, whether the free stretch ahead is long
+ * enough to sit down for, and what to do with it.
  *
- * So the free time is not one number here, it is the gaps. Anything over 45
- * minutes becomes a study block sized to that gap, because that is what the day
- * can actually hold.
+ * So free time is not a number here, it is the gaps. The commitments that define the
+ * day are the frame, and each usable gap becomes study sized to that gap — with
+ * breaks, because seven unbroken hours is not a plan, it is a wall.
+ *
+ * The hours shown are the hours that exist. Drawing 05:00 to 24:00 put an empty
+ * third of the column on screen for a day that starts at 08:00 and one that ends
+ * before midnight, and that dead space is most of why it looked wrong.
  */
 
-const START_HOUR = 5;
-const END_HOUR = 24;
-/** A gap shorter than this is a transition, not somewhere to study. */
-const MIN_STUDY_GAP = 45;
-const PX_PER_HOUR = 46;
+/** A gap shorter than this is a transition between classes, not somewhere to study. */
+const MIN_STUDY_GAP = 40;
+/** Longest single sitting. Past this it stops being a session anyone can start. */
+const MAX_STUDY_BLOCK = 90;
+/** Between sittings, because the plan has to survive contact with a real evening. */
+const STUDY_BREAK = 15;
+const PX_PER_HOUR = 34;
 
 interface Block {
   start: number;
   end: number;
-  kind: 'busy' | 'sleep' | 'study' | 'task';
+  kind: 'sleep' | 'busy' | 'study' | 'task';
   label: string;
-  subject?: string;
-  commitment?: Commitment;
-  task?: Task;
+  /** For study: how much of it is already done, so a plan and a record differ. */
+  done?: boolean;
 }
 
 export interface DayTimelineProps {
@@ -39,14 +44,12 @@ export interface DayTimelineProps {
   /** The weekday being shown, 0 = Sunday. */
   dayOfWeek: number;
   date: Date;
-  /** Study-time analytics, seconds per subject, for the selected day. */
+  /** Study seconds per subject, for the selected day. */
   studied: Record<string, number>;
   /** Study minutes per subject, from the intensity split. */
   allocation: Record<string, number>;
   tasks: Task[];
-  /** Subjects the student chose to study, in the order they chose them. */
   subjectOrder: string[];
-  onOpenTask?: (taskId: string) => void;
 }
 
 export function DayTimeline({
@@ -57,58 +60,78 @@ export function DayTimeline({
   allocation,
   tasks,
   subjectOrder,
-  onOpenTask,
 }: DayTimelineProps) {
-  const blocks = useMemo(
-    () => buildBlocks(commitments, dayOfWeek, date, allocation, subjectOrder, tasks, studied),
+  const { blocks, fromHour, toHour, studyTotal, studyDone } = useMemo(
+    () => buildDay(commitments, dayOfWeek, date, allocation, subjectOrder, tasks, studied),
     [commitments, dayOfWeek, date, allocation, subjectOrder, tasks, studied]
   );
 
   const now = new Date();
   const isToday = isSameDay(date, now);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  const top = (START_HOUR / 24) * 100;
-  const height = ((END_HOUR - START_HOUR) / 24) * 100;
+  const span = (toHour - fromHour) * 60 || 1;
+  const height = (toHour - fromHour) * PX_PER_HOUR;
+
+  const topPct = (m: number) => ((m - fromHour * 60) / span) * 100;
+  const heightPct = (m: number) => (m / span) * 100;
 
   return (
     <div className="rounded-2xl border border-slate-800 bg-[#060f1c]/50 p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
         <h3 className="text-sm font-semibold text-white">The day</h3>
-        <p className="text-[11px] text-slate-500">
-          {new Date(date).toLocaleDateString('en-GB', {
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long',
-          })}
-        </p>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[11px] tabular-nums">
+          <span className="text-slate-500">
+            {new Date(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+          </span>
+          <span className="text-slate-400">
+            <span className="text-emerald-300">{fmtBlock(studyDone)}</span>
+            {studyDone > 0 && studyTotal > studyDone ? (
+              <span className="text-slate-600"> of {fmtBlock(studyTotal)} studied</span>
+            ) : (
+              <span className="text-slate-600"> planned</span>
+            )}
+          </span>
+        </div>
       </div>
 
-      {/* Hour scale */}
-      <div className="flex gap-3">
-        <div className="w-9 shrink-0 text-[9px] text-slate-600 tabular-nums">
-          {Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i).map((h) => (
-            <div key={h} style={{ height: PX_PER_HOUR }} className="flex items-start justify-end pr-1">
-              {h % 3 === 0 ? <span className="-translate-y-1.5">{h}</span> : null}
+      <div className="flex gap-2.5">
+        {/* Hour gutter, right-aligned so the labels line up with the gridlines. */}
+        <div className="shrink-0 text-[9px] text-slate-600 tabular-nums" style={{ height }}>
+          {Array.from({ length: toHour - fromHour }, (_, i) => fromHour + i).map((h) => (
+            <div key={h} className="relative" style={{ height: PX_PER_HOUR }}>
+              <span className="absolute -top-1.5 right-0">
+                {h % 2 === 0 ? `${String(h).padStart(2, '0')}` : ''}
+              </span>
             </div>
           ))}
         </div>
 
-        <div className="relative flex-1 rounded-xl bg-white/[0.02] border border-white/5 overflow-hidden">
-          {/* Free-time shading: the whole column is available, and the gaps are
-              what get measured against the goal. */}
-          <div className="absolute inset-0" style={{ top: `${top}%`, height: `${height}%` }} />
-
-          {blocks.map((b, i) => (
-            <BlockRow key={`${b.kind}-${b.start}-${i}`} block={b} top={top} height={height} onOpenTask={onOpenTask} />
+        <div className="relative flex-1 rounded-xl bg-white/[0.015] border border-white/5 overflow-hidden"
+             style={{ height }}>
+          {/* Hour lines, drawn rather than implied: without them the blocks have no
+              scale and every gap looks the same size. */}
+          {Array.from({ length: toHour - fromHour }, (_, i) => (
+            <div
+              key={i}
+              className="absolute left-0 right-0 border-t border-white/[0.04]"
+              style={{ top: (i / (toHour - fromHour)) * height }}
+            />
           ))}
 
-          {isToday && nowMinutes > START_HOUR * 60 && nowMinutes < END_HOUR * 60 && (
+          {blocks.map((b, i) => (
+            <BlockRow key={`${b.kind}-${b.start}-${i}`} block={b} topPct={topPct} heightPct={heightPct} />
+          ))}
+
+          {isToday && nowMinutes > fromHour * 60 && nowMinutes < toHour * 60 && (
             <div
               className="absolute left-0 right-0 z-20 pointer-events-none flex items-center"
-              style={{ top: `${top + ((nowMinutes - START_HOUR * 60) / (END_HOUR * 60 - START_HOUR * 60)) * height}%` }}
+              style={{ top: topPct(nowMinutes) }}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-400 -ml-1" />
-              <span className="h-px flex-1 bg-rose-400/60" />
+              <span className="h-2 w-2 rounded-full bg-rose-400 -ml-1 shrink-0" />
+              <span className="h-px flex-1 bg-rose-400/70" />
+              <span className="text-[9px] text-rose-300/90 tabular-nums pl-1.5 pr-1 bg-[#060f1c]">
+                {fmtClock(nowMinutes)}
+              </span>
             </div>
           )}
         </div>
@@ -121,48 +144,46 @@ export function DayTimeline({
 
 function BlockRow({
   block,
-  top,
-  height,
-  onOpenTask,
+  topPct,
+  heightPct,
 }: {
   block: Block;
-  top: number;
-  height: number;
-  onOpenTask?: (id: string) => void;
+  topPct: (m: number) => number;
+  heightPct: (m: number) => number;
 }) {
-  const span = (END_HOUR * 60 - START_HOUR * 60) || 1;
-  const style: React.CSSProperties = {
-    top: `${top + ((block.start - START_HOUR * 60) / span) * height}%`,
-    height: `${Math.max(((block.end - block.start) / span) * height, 2.2)}%`,
-  };
+  // A short block still needs to be clickable, so it gets a floor rather than
+  // becoming a sliver nobody can aim at.
+  const top = topPct(block.start);
+  const raw = heightPct(block.end - block.start);
+  const height = Math.max(raw, 1.6);
 
   const palette: Record<Block['kind'], string> = {
-    sleep: 'bg-indigo-500/18 border-indigo-400/30 text-indigo-200',
-    busy: 'bg-cyan-500/16 border-cyan-400/30 text-cyan-100',
-    study: 'bg-emerald-500/14 border-emerald-400/25 text-emerald-200',
-    task: 'bg-amber-500/14 border-amber-400/25 text-amber-200',
+    sleep: 'bg-indigo-500/14 border-indigo-400/25 text-indigo-200/90',
+    busy: 'bg-cyan-500/14 border-cyan-400/30 text-cyan-100',
+    study: 'bg-emerald-500/12 border-emerald-400/25 text-emerald-200/90',
+    task: 'bg-amber-500/14 border-amber-400/30 text-amber-200',
   };
-
-  const clickable = block.kind === 'task' && block.task && onOpenTask;
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: -6 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: 0.02 * (block.start - START_HOUR * 60) / 60, duration: 0.25 }}
-      style={style}
-      title={`${block.label} · ${fmt(block.start)}–${fmt(block.end)}`}
+      initial={{ opacity: 0, scaleX: 0.97 }}
+      animate={{ opacity: 1, scaleX: 1 }}
+      transition={{ delay: Math.min(0.2, top / 400), duration: 0.2, ease: 'easeOut' }}
+      style={{ top: `${top}%`, height: `${height}%` }}
+      title={`${block.label} · ${fmtClock(block.start)}–${fmtClock(block.end)}`}
       className={cn(
-        'absolute left-1.5 right-1.5 rounded-lg border px-2 py-1 overflow-hidden',
+        'absolute left-1 right-1 rounded-md border px-1.5 py-0.5 overflow-hidden',
         palette[block.kind],
-        clickable && 'cursor-pointer hover:brightness-125 transition-[filter]'
+        block.done && 'opacity-55'
       )}
-      onClick={clickable ? () => onOpenTask?.(block.task!.id) : undefined}
     >
-      <p className="text-[10.5px] font-medium truncate leading-tight">{block.label}</p>
-      {block.end - block.start >= 75 && (
-        <p className="text-[9px] opacity-60 tabular-nums leading-tight">
-          {fmt(block.start)}–{fmt(block.end)}
+      <div className="flex items-center gap-1 min-w-0">
+        {block.done && <Check className="h-2.5 w-2.5 shrink-0" />}
+        <p className="text-[10px] font-medium truncate leading-tight">{block.label}</p>
+      </div>
+      {block.end - block.start >= 60 && (
+        <p className="text-[9px] opacity-55 tabular-nums leading-tight">
+          {fmtClock(block.start)}–{fmtClock(block.end)}
         </p>
       )}
     </motion.div>
@@ -170,16 +191,16 @@ function BlockRow({
 }
 
 function Legend() {
-  const items: Array<{ kind: Block['kind']; label: string; cls: string; icon: typeof Moon }> = [
-    { kind: 'sleep', label: 'Sleep', cls: 'bg-indigo-500/40', icon: Moon },
-    { kind: 'busy', label: 'Class or commitment', cls: 'bg-cyan-500/40', icon: Sun },
-    { kind: 'study', label: 'Planned study', cls: 'bg-emerald-500/40', icon: Sparkles },
-    { kind: 'task', label: 'Task due', cls: 'bg-amber-500/40', icon: Sunrise },
+  const items: Array<{ cls: string; label: string }> = [
+    { cls: 'bg-cyan-500/60', label: 'Class or commitment' },
+    { cls: 'bg-emerald-500/60', label: 'Planned study' },
+    { cls: 'bg-amber-500/60', label: 'Task due' },
+    { cls: 'bg-indigo-500/60', label: 'Sleep' },
   ];
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-4 pt-3 border-t border-white/5">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-4 pt-3 border-t border-white/5">
       {items.map((i) => (
-        <span key={i.kind} className="flex items-center gap-1.5 text-[10px] text-slate-500">
+        <span key={i.label} className="flex items-center gap-1.5 text-[10px] text-slate-500">
           <span className={cn('h-2 w-2 rounded-sm', i.cls)} />
           {i.label}
         </span>
@@ -188,20 +209,23 @@ function Legend() {
         <span className="h-px w-3 bg-rose-400/70" />
         Now
       </span>
+      <span className="ml-auto flex items-center gap-1 text-[10px] text-slate-600">
+        <Sunrise className="h-3 w-3" />
+        Gaps between classes are where study fits.
+      </span>
     </div>
   );
 }
 
 /**
- * Turn a day into a sequence of blocks.
+ * Turn a day into a sequence of blocks, and report the hours worth drawing.
  *
- * The interesting part is the gaps. Free time in a planner is usually a single
- * number, which hides the only thing that matters when you are deciding what to
- * do now: whether the free stretch ahead of you is long enough to actually sit
- * down. Gaps are measured, and the largest ones are filled with study time in the
- * proportions the student already chose.
+ * `fromHour` and `toHour` come from the day itself rather than being constants.
+ * A timetable that starts at 14:30 and ends at 19:00 should draw fourteen hours, not
+ * nineteen, and the first draft drew all nineteen and filled a third of the column
+ * with nothing.
  */
-function buildBlocks(
+function buildDay(
   commitments: Commitment[],
   dayOfWeek: number,
   date: Date,
@@ -209,76 +233,102 @@ function buildBlocks(
   subjectOrder: string[],
   tasks: Task[],
   studied: Record<string, number>
-): Block[] {
+): {
+  blocks: Block[];
+  fromHour: number;
+  toHour: number;
+  studyTotal: number;
+  studyDone: number;
+} {
   const dayList = dayCommitments(commitments, dayOfWeek, date);
-  const busy = dayList
+
+  const fixed = dayList
     .map((c) => ({
       start: toMinutes(c.startTime),
       end: toMinutes(c.endTime) || 24 * 60,
       commitment: c,
     }))
     .filter((b) => b.end > b.start)
-    .sort((a, b) => a.start - b.start);
+    .map<Block>((b) => ({
+      start: b.start,
+      end: b.end,
+      kind: /sleep/i.test(b.commitment.label) ? 'sleep' : 'busy',
+      label: b.commitment.label,
+    }));
 
-  const out: Block[] = busy.map((b) => ({
-    start: b.start,
-    end: b.end,
-    kind: /sleep/i.test(b.commitment.label) ? 'sleep' : 'busy',
-    label: b.commitment.label,
-    subject: b.commitment.subject,
-    commitment: b.commitment,
-  }));
-
-  // Tasks due that day, as their own short blocks, so a paper to attempt is
-  // visible on the shape of the day and not only in the list.
-  const dayKey = toKey(date);
+  // A task due that day gets its own marked slot, so a paper to attempt is visible
+  // on the shape of the day and not only in the list.
+  const key = toKey(date);
   for (const t of tasks) {
-    if (t.status === 'completed' || !t.dueDate) continue;
-    if (t.dueDate < dayKey) continue;
-    if (t.dueDate > dayKey) continue;
+    if (t.status === 'completed' || t.dueDate !== key) continue;
     const start = t.dueTime ? toMinutes(t.dueTime) : 9 * 60;
-    out.push({ start, end: start + 60, kind: 'task', label: t.title, subject: t.category, task: t });
+    fixed.push({ start, end: start + 60, kind: 'task', label: t.title });
   }
 
-  // Gaps between everything else, and the ends of the day.
-  const filled = [...out].sort((a, b) => a.start - b.start);
+  const all = [...fixed].sort((a, b) => a.start - b.start);
+
+  // The hours worth drawing: the day's own span, padded by a little air, clamped to
+  // something a person can be awake for.
+  const earliest = all.length ? Math.min(...all.map((b) => b.start)) : 8 * 60;
+  const latest = all.length ? Math.max(...all.map((b) => b.end)) : 22 * 60;
+  const fromHour = Math.max(0, Math.floor(earliest / 60) - 1);
+  const toHour = Math.min(24, Math.ceil(latest / 60) + 1);
+
+  // Gaps are the point. Everything not already committed is a candidate.
   const gaps: Array<{ start: number; end: number }> = [];
-  let cursor = START_HOUR * 60;
-  for (const b of filled) {
+  let cursor = fromHour * 60;
+  for (const b of all) {
     if (b.start - cursor >= MIN_STUDY_GAP) gaps.push({ start: cursor, end: b.start });
     cursor = Math.max(cursor, b.end);
   }
-  if (END_HOUR * 60 - cursor >= MIN_STUDY_GAP) gaps.push({ start: cursor, end: END_HOUR * 60 });
+  if (toHour * 60 - cursor >= MIN_STUDY_GAP) gaps.push({ start: cursor, end: toHour * 60 });
 
-  // Turn each usable gap into study, respecting what has already been studied
-  // that day so the picture stays honest as the day goes on.
+  // What is still owed, in the order the student chose. Already-done time is
+  // subtracted so the plan shrinks as the day is used rather than being redrawn.
   const remaining: Record<string, number> = { ...allocation };
-  for (const [k, v] of Object.entries(studied)) {
-    remaining[k] = Math.max(0, (remaining[k] ?? 0) - v / 60);
+  let studyDone = 0;
+  for (const [subject, seconds] of Object.entries(studied)) {
+    const minutes = seconds / 60;
+    if (minutes <= 0) continue;
+    studyDone += minutes;
+    if (subject in remaining) {
+      remaining[subject] = Math.max(0, remaining[subject] - minutes);
+    }
   }
-  const queue = subjectOrder.filter((s) => (remaining[s] ?? 0) > 1);
+
+  const queue = subjectOrder.filter((s) => (remaining[s] ?? 0) >= 1);
+  const study: Block[] = [];
+  let studyTotal = 0;
 
   for (const gap of gaps) {
     let at = gap.start;
-    // Largest first, so a two-hour free afternoon is one block rather than four
-    // slices of twenty minutes.
     while (at < gap.end - MIN_STUDY_GAP && queue.length) {
       const subject = queue[0];
-      const left = remaining[subject] ?? 0;
+      const owed = remaining[subject] ?? 0;
       const room = gap.end - at;
-      const take = Math.min(left, room, 120);
+      const take = Math.min(owed, room, MAX_STUDY_BLOCK);
       if (take < MIN_STUDY_GAP) {
         queue.shift();
         continue;
       }
-      out.push({ start: at, end: at + take, kind: 'study', label: subject, subject });
-      remaining[subject] = left - take;
+      study.push({ start: at, end: at + take, kind: 'study', label: subject });
+      studyTotal += take;
+      remaining[subject] = owed - take;
       at += take;
-      if ((remaining[subject] ?? 0) <= 1) queue.shift();
+      if ((remaining[subject] ?? 0) < 1) queue.shift();
+      // A break between sittings. Without it a free afternoon becomes one long
+      // block that nobody is going to actually sit down for.
+      if (at < gap.end - MIN_STUDY_GAP) at += STUDY_BREAK;
     }
   }
 
-  return out.sort((a, b) => a.start - b.start);
+  return {
+    blocks: [...all, ...study].sort((a, b) => a.start - b.start),
+    fromHour,
+    toHour,
+    studyTotal,
+    studyDone: Math.min(studyDone, Math.max(studyTotal, studyDone)),
+  };
 }
 
 /* ------------------------------------------------------------- helpers */
@@ -289,9 +339,19 @@ function toMinutes(hhmm: string): number {
 }
 
 /** Minutes past midnight, rendering 24:00 as 00:00 rather than "24:00". */
-function fmt(minutes: number): string {
+function fmtClock(minutes: number): string {
   const m = ((minutes % 1440) + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** A duration, as hours and minutes only when the hours are worth saying. */
+function fmtBlock(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
 }
 
 function toKey(d: Date): string {

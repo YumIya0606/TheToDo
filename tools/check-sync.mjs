@@ -417,6 +417,76 @@ if (sidebar) {
   }
 }
 
+/**
+ * The quick-capture overlay must not activate itself.
+ *
+ * It is `alwaysOnTop`, so on Windows activating it pulls the taskbar into view over
+ * whatever is fullscreen — which looks like a fault in the app rather than
+ * something the overlay did. It showed because `show_qc_mini` called `set_focus()`
+ * every time it appeared.
+ */
+const rustMainFull = rustMain;
+if (rustMainFull) {
+  const showMini = rustMainFull.slice(
+    rustMainFull.indexOf('fn show_qc_mini'),
+    rustMainFull.indexOf('fn hide_qc')
+  );
+  add(
+    'showing the overlay does not take focus',
+    showMini !== '' && !/set_focus\(\)/.test(showMini),
+    'show_qc_mini still calls set_focus, which opens the taskbar over fullscreen'
+  );
+  add(
+    'the mini overlay shape is unfocusable',
+    /set_focusable\(false\)/.test(showMini),
+    'a floating button should not activate its own window'
+  );
+  // The expanded menu has a text field, so focus belongs there — and only there.
+  const expand = rustMainFull.slice(
+    rustMainFull.indexOf('fn expand_quick_capture'),
+    rustMainFull.indexOf('fn collapse_quick_capture')
+  );
+  add(
+    'the expanded overlay takes focus for its text field',
+    /set_focusable\(true\)/.test(expand) && /set_focus\(\)/.test(expand),
+    'the menu has a text field, so it has to be focusable'
+  );
+}
+
+/**
+ * Every floating panel has to stay attached to the thing that opened it.
+ *
+ * A `position: fixed` panel is measured against the viewport, so coordinates taken
+ * when it opened stop being true the moment the page scrolls. That is the
+ * "the menu slides away from its button while I scroll" bug, and it was in
+ * InteractivePriorityBadge.
+ */
+const anchored = read(path.join(ROOT, 'src', 'lib', 'useAnchoredPosition.ts'));
+const priorityBadge = read(path.join(ROOT, 'src', 'components', 'tasks', 'InteractivePriorityBadge.tsx'));
+if (anchored && priorityBadge) {
+  add(
+    'a floating panel must use the shared anchor hook',
+    priorityBadge.includes('useAnchoredPosition'),
+    'a fixed panel is positioned against the viewport and cannot follow its trigger'
+  );
+  // The specific mistake: measuring the trigger once, on open, and never again.
+  add(
+    'the panel does not measure its own position on open',
+    !/getBoundingClientRect/.test(priorityBadge),
+    'measuring once on open means the panel stays put while its trigger scrolls away'
+  );
+  add(
+    'the anchor hook re-measures on scroll',
+    /addEventListener\('scroll'/.test(anchored) && /capture: true/.test(anchored),
+    'without a scroll listener the panel detaches from its trigger'
+  );
+  add(
+    'the anchor hook keeps the panel inside the viewport',
+    /MARGIN/.test(anchored) && /fitsAbove/.test(anchored),
+    'a panel that opens downward off the bottom of the screen is unreachable'
+  );
+}
+
 /* ------------------------------------------------------------- report */
 
 const failed = reports.filter((r) => !r.ok);

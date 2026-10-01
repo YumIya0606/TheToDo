@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import { QuickCaptureOverlay } from './components/common/QuickCaptureOverlay'
 import { OverlayBoundary } from './components/common/OverlayBoundary'
+import { UiScale } from './components/common/UiScale'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 // The Quick Capture overlay loads the same bundle as the main window.
@@ -28,6 +29,8 @@ if (isCaptureWindow) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    {/* Both windows, because they are separate documents. */}
+    <UiScale />
     {isCaptureWindow ? (
       // A frameless always-on-top window has no title bar to show an error in, so
       // without this any throw leaves a blank shape with no explanation.

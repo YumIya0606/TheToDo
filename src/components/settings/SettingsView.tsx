@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Radio,
@@ -51,6 +51,11 @@ const SECTIONS: Array<{ id: SectionId; label: string; blurb: string; icon: Lucid
 
 export function SettingsView() {
   const [section, setSection] = useState<SectionId>('channels');
+  /**
+   * Bumped by anything that changes what the engine is doing, so the About panel
+   * re-reads once for a real reason instead of polling itself.
+   */
+  const [engineVersion, setEngineVersion] = useState(0);
   const feed = useScheduleFeed();
 
   const current = useMemo(() => SECTIONS.find((s) => s.id === section)!, [section]);
@@ -102,7 +107,12 @@ export function SettingsView() {
             >
               {section === 'channels' && (
                 <div className="space-y-6">
-                  <ReadingWindowControl onChanged={feed.refresh} />
+                  <ReadingWindowControl
+                    onChanged={() => {
+                      feed.refresh();
+                      setEngineVersion((v) => v + 1);
+                    }}
+                  />
                   <ChannelsPanel onChanged={feed.refresh} onOpenSettings={() => setSection('connections')} />
                 </div>
               )}
@@ -120,7 +130,7 @@ export function SettingsView() {
               {section === 'appearance' && <AppearanceSection />}
               {section === 'notifications' && <NotificationsSection onSectionChange={setSection} />}
               {section === 'data' && <DataSection onRefresh={feed.refresh} />}
-              {section === 'about' && <AboutSection />}
+              {section === 'about' && <AboutSection refreshKey={engineVersion} />}
             </motion.div>
           </section>
         </div>
@@ -558,24 +568,38 @@ function DataSection({ onRefresh }: { onRefresh: () => void }) {
 
 /* -------------------------------------------------------------- about */
 
-function AboutSection() {
+function AboutSection({ refreshKey }: { refreshKey: number }) {
   const [state, setState] = useState<EngineState | null>(null);
   const [alive, setAlive] = useState<boolean | null>(null);
 
-  const probe = useCallback(async () => {
-    setAlive(await engineAlive());
-    if (alive !== false) {
-      try {
-        setState(await engine.state());
-      } catch {
-        setState(null);
-      }
-    }
-  }, [alive]);
-
+  /**
+   * One probe, on mount, and again when something has genuinely changed.
+   *
+   * This used to depend on `alive`, so every result changed the callback, which
+   * re-ran the effect, which probed again — a poll wearing a disguise. Nothing
+   * re-checks now unless something has actually been told to.
+   */
   useEffect(() => {
-    void probe();
-  }, [probe]);
+    let cancelled = false;
+    void (async () => {
+      const up = await engineAlive();
+      if (cancelled) return;
+      setAlive(up);
+      if (!up) {
+        setState(null);
+        return;
+      }
+      try {
+        const s = await engine.state();
+        if (!cancelled) setState(s);
+      } catch {
+        if (!cancelled) setState(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
 
   return (
     <div className="space-y-4">
@@ -588,8 +612,8 @@ function AboutSection() {
       </div>
 
       <div className="grid sm:grid-cols-2 gap-2.5">
-        <Fact label="App" value="2.0.0 · React 19 · Tauri v2" />
-        <Fact label="Store" value="Browser storage on this machine" />
+        <Fact label="App" value="2.1.0 · React 19 · Tauri v2" />
+        <Fact label="Store" value="On this machine, in the browser store" />
         <Fact
           label="Reading engine"
           value={
@@ -597,19 +621,24 @@ function AboutSection() {
               ? 'checking…'
               : alive
                 ? `running · ${state?.mode ?? 'unknown mode'}`
-                : 'not running'
+                : 'not running — it starts with the app'
           }
         />
         <Fact
           label="AI"
-          value={state?.settings?.model ?? 'no model chosen yet'}
+          value={
+            state?.readingWindow
+              ? `${state.settings?.model ?? 'no model chosen'} · reads the last ${state.readingWindow.days} days`
+              : (state?.settings?.model ?? 'no model chosen yet')
+          }
         />
       </div>
 
       <p className="text-[11px] text-slate-600 leading-relaxed pt-2">
-        The reading engine is part of this project, not a separate program: it runs in the
-        background, serves a local API, and writes one file the app reads. Nothing leaves your
-        machine except the messages sent to whichever free AI provider you chose.
+        The reading engine is part of this project, not a separate program: it starts with the app,
+        serves a local API, and writes one file the app reads. Your messages live in the project's
+        own <code className="text-slate-500">data</code> folder, so the project and everything it has
+        read can be copied, moved or backed up as one thing.
       </p>
     </div>
   );

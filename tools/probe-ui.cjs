@@ -231,6 +231,10 @@ const VIEWS = {
     expect: [/Everything/, /From classes/, /Mine/, /Study this on/] },
   classes: { nav: 'Classes', ready: 'Reading engine',
     expect: [/Classes/, /Tuition channels/, /Reading engine/] },
+  tags: { nav: 'Tags', ready: 'New tag',
+    // The two things that were missing: a way to make a tag, and a View button that
+    // does something. Both were broken and neither showed in a typecheck.
+    expect: [/Tags/, /New tag/, /View \d+ item/] },
   silentboy: { nav: 'SilentBoy', ready: 'SilentBoy',
     expect: [/SilentBoy/] },
   boosters: { nav: 'Boosters', ready: 'Boosters', expect: [] },
@@ -257,7 +261,9 @@ async function waitFor(cdp, expression, timeoutMs, what) {
     process.exit(2);
   }
   const wanted = process.argv.slice(2).filter((a) => a in VIEWS);
-  const names = wanted.length ? wanted : ['settings', 'planner', 'list', 'classes', 'silentboy'];
+  const names = wanted.length
+    ? wanted
+    : ['settings', 'planner', 'list', 'classes', 'tags', 'silentboy'];
 
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'thetodo-probe-'));
   const edge = spawn(EDGE, [

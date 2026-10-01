@@ -68,6 +68,32 @@ export function ChannelsPanel({
     void load();
   }, [load]);
 
+  /**
+   * Wait for the engine rather than reporting it missing.
+   *
+   * The engine now starts with the app, so "not running" is usually a fact about
+   * *when this panel looked*, not about whether it is coming. Re-checking a few times
+   * means the panel fills itself in rather than sitting on a start-the-engine
+   * message while the engine is thirty seconds into booting.
+   */
+  useEffect(() => {
+    if (alive !== false) return;
+    let tries = 0;
+    const id = window.setInterval(() => {
+      if (++tries > 20) {
+        window.clearInterval(id);
+        return;
+      }
+      void (async () => {
+        if (await engineAlive()) {
+          window.clearInterval(id);
+          await load();
+        }
+      })();
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [alive, load]);
+
   if (alive === false) {
     return (
       <p className="text-[12px] text-slate-500 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2.5">
