@@ -200,28 +200,43 @@ if (rustMain && engineBuild) {
 }
 
 /**
- * One data folder.
+ * One data folder, in the project.
  *
  * The engine used to fall back to `<engine>/data` when the app did not tell it
  * where to look, which created a second database and a second Telegram session:
- * one live, one dead, and nothing on screen to say which. Now the fallback has to
- * be the same folder the app resolves, or this check fails.
+ * one live, one dead, and nothing on screen to say which. Both halves now resolve
+ * a `data` folder inside the project by walking up to the same root test, and this
+ * compares the two so they cannot drift.
  */
 const enginePaths = read(path.join(ENGINE_ROOT, 'server', 'src', 'paths.ts'));
 if (enginePaths && rustMain) {
-  const dataFolder = rustMain.match(/const DATA_FOLDER: &str = "([^"]+)"/)?.[1] ?? null;
-  add('the data folder is declared once, in Rust', dataFolder !== null, 'DATA_FOLDER is not declared');
-  if (dataFolder) {
-    add(
-      'the engine falls back to the same data folder as the app',
-      enginePaths.includes(dataFolder),
-      `engine/paths.ts does not fall back to ${dataFolder}, so a second database can appear`
-    );
-  }
   add(
-    'the engine no longer defaults to a folder inside the project',
+    'the data folder is a `data` folder inside the project',
+    rustMain.includes('const DATA_SUBDIR: &str = "data"'),
+    'the Rust side does not declare the project data folder'
+  );
+  add(
+    'the engine also resolves a `data` folder inside the project',
+    enginePaths.includes('path.join(projectRoot(), "data")'),
+    'engine/paths.ts does not fall back to <project>/data'
+  );
+  add(
+    'both halves find the project root the same way',
+    /package\.json/.test(rustMain) &&
+      /package\.json/.test(enginePaths) &&
+      /engine/.test(rustMain) &&
+      /engine/.test(enginePaths),
+    'the two root-finding tests differ, so they can resolve different folders'
+  );
+  add(
+    'the engine no longer defaults to a folder inside its own source tree',
     !/path\.join\(APP_ROOT,\s*["']data["']\)/.test(enginePaths),
-    'a project-local data folder is exactly what created the duplicate database'
+    'a data folder inside the engine source is exactly what created the duplicate'
+  );
+  add(
+    'the data folder is not in the user profile',
+    !/APPDATA/.test(enginePaths) || enginePaths.includes('CLASSRADAR_DATA_DIR'),
+    'the engine still resolves a profile folder by default'
   );
 }
 

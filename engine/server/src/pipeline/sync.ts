@@ -12,6 +12,7 @@ import {
 import { webPreviewAvailable } from "../db/index.js";
 import { PreviewDisabledError, scrapePublicPreview } from "../telegram/webpreview.js";
 import { backfillDepth } from "../ai/prefilter.js";
+import { readingWindowDays } from "../ai/engine.js";
 import { advise } from "../ai/advice.js";
 import {
   fetchChannelMessages,
@@ -142,7 +143,16 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
 
     const started = Date.now();
     const cold = channel.last_scanned_id === 0;
-    const days = opts.backfillDays ?? (cold ? 30 : 0);
+    /**
+     * A first run only pulls the reading window, not the channel's whole history.
+     *
+     * It used to be 30 days and up to 600 messages per channel, which produced an
+     * 800-message backlog that a free tier could never finish — so the queue stayed
+     * permanently full and the announcements that actually mattered were stuck
+     * behind months of noise. The window is what the student wants read; anything
+     * older can be pulled later, deliberately, by widening it.
+     */
+    const days = opts.backfillDays ?? (cold ? readingWindowDays() : 0);
     let fetched = 0;
     let inserted = 0;
 
@@ -154,7 +164,7 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
       if (useMtp) {
         try {
           messages = await fetchChannelMessages(channel.username, {
-            limit: cold ? Math.min(600, backfillDepth(days) * 20) : 120,
+            limit: cold ? Math.min(400, Math.max(60, backfillDepth(days) * 20)) : 120,
             offsetId: cold ? 0 : channel.last_scanned_id,
           });
           mode = "mtproto";
@@ -421,15 +431,7 @@ export async function runAnalysisQueue(
   projectAll();
 
   const okCount = analysisProgress.ok;
-  const remaining = (
-    db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM messages m
-         LEFT JOIN analysis a ON a.message_id = m.id
-         WHERE a.message_id IS NULL OR a.provider = 'error'`,
-      )
-      .get() as { n: number }
-  ).n;
+  const remaining = pendingMessageCount();
 
   finishAnalysis(
     breakerReason ??

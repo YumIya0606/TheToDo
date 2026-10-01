@@ -14,6 +14,31 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 /** The one port both halves agree on. */
 export const ENGINE_PORT = 5188;
 
+/**
+ * The reading window, as the student sees it.
+ *
+ * The distinction that matters: `inWindow` and `pending` are a job with an end to
+ * it, `outOfWindow` is history that is kept but not read. Reporting all three is
+ * what stops "1,344 messages" reading like a backlog that can never be finished.
+ */
+export interface ReadingWindow {
+  /** How many days back is worth understanding. */
+  days: number;
+  /** Messages inside the window. */
+  inWindow: number;
+  /** Of those, how many still need reading. */
+  pending: number;
+  /** Kept but deliberately not read, so widening the window is instant. */
+  outOfWindow: number;
+  /** ISO dates, so the window has a visible edge. */
+  from: string;
+  to: string;
+  /** Oldest message on file, which is usually much further back. */
+  oldestKept: string | null;
+  min?: number;
+  max?: number;
+}
+
 export interface EngineState {
   ok?: boolean;
   mode?: string;
@@ -35,6 +60,7 @@ export interface EngineState {
     autoSyncMinutes: number;
   };
   channels?: Array<{ id: number; username: string; title: string; subject: string; teacher: string; kind: string; accent: string; enabled: number; last_sync_at: number | null; last_scanned_id: number; member_count: number | null }>;
+  readingWindow?: ReadingWindow;
   [k: string]: unknown;
 }
 
@@ -131,6 +157,17 @@ export const engine = {
   saveSettings: (patch: Record<string, unknown>) => call('/api/settings', 'PATCH', patch),
 
   models: (provider: string) => call(`/api/models?provider=${encodeURIComponent(provider)}`),
+
+  /**
+   * How much history is worth understanding.
+   *
+   * A free tier cannot read a year of channel history, so the engine only
+   * *understands* a recent window. The raw messages are always kept — this decides
+   * what gets read, not what exists.
+   */
+  readingWindow: () => call('/api/reading-window') as Promise<ReadingWindow>,
+  setReadingWindow: (days: number) =>
+    call('/api/reading-window', 'PATCH', { days }) as Promise<ReadingWindow & { note: string }>,
 
   telegramMe: () => call('/api/telegram/me'),
 

@@ -15,6 +15,10 @@ import {
   colomboNow,
   providerReady,
   pendingMessageCount,
+  pruneAnalysisToWindow,
+  readingWindowDays,
+  readingWindowSummary,
+  setReadingWindowDays,
   shiftDate,
   todayColombo,
 } from "./ai/engine.js";
@@ -222,6 +226,16 @@ app.get("/api/state", async (_req, res) => {
     channels: listChannels(),
     progress,
     pendingAnalysis: pendingMessageCount(),
+    /**
+     * The reading window, and what it means in practice.
+     *
+     * Shown so the backlog is a number the student can reason about: "the last 7
+     * days · 214 to read · 1,130 older, kept" is a job with an end to it, where
+     * "880 pending" out of 1,344 is a problem that can never be finished on a free
+     * tier. The out-of-window count is reported rather than hidden, because those
+     * messages still exist and can be read on request.
+     */
+    readingWindow: readingWindowSummary(),
     advice: getLastAdvice(),
     aiStats: db
       .prepare(
@@ -972,6 +986,37 @@ app.post("/api/connections/:id/try", async (req, res) => {
   });
 });
 
+/* ------------------------------------------------- the reading window */
+
+/**
+ * How much history is worth understanding.
+ *
+ * Defaults to a week because that is what a free tier can actually read. Changing
+ * it immediately re-plans the queue: widening brings the older messages back into
+ * scope, narrowing drops what falls outside. Nothing is deleted either way.
+ */
+app.get("/api/reading-window", (_req, res) => {
+  res.json({ ...readingWindowSummary(), min: 1, max: 90 });
+});
+
+app.patch("/api/reading-window", (req, res) => {
+  const days = setReadingWindowDays(Number(req.body?.days));
+  // Drop the understanding of anything now outside the window, so a narrowed
+  // window cannot leave a six-week-old class looking current in the export.
+  const pruned = pruneAnalysisToWindow();
+  const summary = readingWindowSummary();
+  res.json({
+    ok: true,
+    ...summary,
+    pruned,
+    note: `Reading the last ${days} day${days === 1 ? "" : "s"}. ${
+      summary.pending
+    } message${summary.pending === 1 ? "" : "s"} waiting — it carries on from where it stopped, ${
+      summary.outOfWindow ? `and ${summary.outOfWindow} older are kept unread` : "with nothing older kept"
+    }.`,
+  });
+});
+
 /* ------------------------------------------------- Telegram credentials */
 
 /**
@@ -1404,10 +1449,29 @@ export function startServer(port = PORT, quiet = false): Promise<RunningServer> 
       }
       const actual = (server.address() as { port: number }).port;
       const url = `http://localhost:${actual}`;
+
+      /**
+       * Restore the reading window, then drop anything that has fallen outside it.
+       *
+       * This is what makes the backlog "resume" rather than restart: the window is
+       * remembered between runs, the queue is only ever the messages inside it, and
+       * everything already understood stays understood. Launching the app picks up
+       * exactly where the last run stopped, with no re-reading.
+       */
+      const savedWindow = Number(getSetting("read.windowDays", ""));
+      if (Number.isFinite(savedWindow) && savedWindow > 0) setReadingWindowDays(savedWindow);
+      const pruned = pruneAnalysisToWindow();
+
       if (!quiet) {
         console.log(`\n  TheToDo reading engine  ->  ${url}`);
-        console.log(`  mode: ${currentMode()}   ai: ${s.provider} (${providerReady(s) ? "ready" : "no key"})`);
-        console.log(`  data: ${DATA_DIR}\n`);
+        console.log(
+          `  mode: ${currentMode()}   ai: ${s.provider} (${providerReady(s) ? "ready" : "no key"})`,
+        );
+        console.log(
+          `  data: ${DATA_DIR}\n  reading: last ${readingWindowDays()} days · ${pendingMessageCount()} waiting${
+            pruned ? ` · ${pruned} older readings dropped` : ""
+          }`,
+        );
       }
       markImportantMessages();
       startScheduler(() => aiSettings().autoSyncMinutes, () => aiSettings().autoSyncEnabled);

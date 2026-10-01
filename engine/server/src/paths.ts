@@ -1,4 +1,5 @@
 import path from "node:path";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -34,35 +35,45 @@ export const APP_ROOT: string = process.env.CLASSRADAR_APP_ROOT
  * The one data folder, whether the engine is started by the desktop app or by
  * hand.
  *
- * The desktop app passes `CLASSRADAR_DATA_DIR`, but the fallback has to resolve
- * to the same place rather than to a folder inside the project. Falling back to
- * `<engine>/data` is what previously created a second database and a second
- * Telegram session — one live, one dead, and nothing on screen to say which was
- * which. The literal `ClassRadar/data` below is the same string the desktop shell
- * uses, and `tools/check-sync.mjs` compares them.
+ * It lives inside the project, in a `data` folder beside the code: the engine is
+ * part of this repository, so the project and everything it has read belong
+ * together, and a wiped machine should not take the message history with it.
+ *
+ * The desktop app passes `CLASSRADAR_DATA_DIR`. The fallback has to resolve to the
+ * same place rather than guessing, because a second location for the database is
+ * how you end up with one live copy and one dead one and nothing on screen to say
+ * which is which. So it walks up from this file looking for the project root —
+ * the same test the Rust side uses, and `tools/check-sync.mjs` compares them.
  */
-function defaultDataDir(): string {
-  const appData =
-    process.env.APPDATA || // Windows
-    (process.platform === "darwin"
-      ? path.join(process.env.HOME ?? "", "Library", "Application Support")
-      : process.env.XDG_DATA_HOME || path.join(process.env.HOME ?? "", ".local", "share"));
-
-  if (!appData) {
-    // Deliberately fatal rather than a guess. A second location for the database
-    // is far worse than not starting: the student would not know which copy was
-    // live, and could write to the wrong one.
-    throw new Error(
-      "Cannot find a home directory, so there is nowhere safe to keep the data folder. " +
-        'Set CLASSRADAR_DATA_DIR to a folder you choose, or set APPDATA.'
-    );
+function projectRoot(): string {
+  // From source: <project>/engine/server/src/paths.ts -> <project>
+  // Bundled:     <project>/engine/dist/server.cjs      -> <project>
+  let dir = APP_ROOT;
+  for (let i = 0; i < 6; i++) {
+    if (
+      fs.existsSync(path.join(dir, "package.json")) &&
+      fs.existsSync(path.join(dir, "engine"))
+    ) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
   }
-  return path.join(appData, "ClassRadar", "data");
+  return APP_ROOT;
 }
 
-export const DATA_DIR: string = process.env.CLASSRADAR_DATA_DIR
-  ? path.resolve(process.env.CLASSRADAR_DATA_DIR)
-  : defaultDataDir();
+function defaultDataDir(): string {
+  const envDir = process.env.CLASSRADAR_DATA_DIR;
+  if (envDir) return path.resolve(envDir);
+  // A `data` folder inside the project, if there is one already — that is where
+  // the app puts it, and it is the only location that is ever used.
+  const inProject = path.join(projectRoot(), "data");
+  if (fs.existsSync(inProject)) return inProject;
+  return path.join(projectRoot(), "data");
+}
+
+export const DATA_DIR: string = path.resolve(defaultDataDir());
 
 /** Folder the desktop app reads the exported schedule from. */
 export const SCHEDULE_FILE: string = path.join(DATA_DIR, "schedule.json");

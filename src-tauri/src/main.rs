@@ -217,37 +217,78 @@ fn read_classradar_schedule(app: tauri::AppHandle, export_path: Option<String>) 
 /// then nothing would answer — the process exited immediately having bound nothing.
 const ENGINE_ENTRY: &str = "server-launcher.cjs";
 
-/// The data folder name, kept as-is because the history already lives in it.
-const DATA_FOLDER: &str = "ClassRadar/data";
+/// Where the reading engine keeps its data, relative to the project root.
+///
+/// Inside the project, deliberately. It used to be `%APPDATA%\ClassRadar\data`,
+/// which is right for an installed app but wrong for this one: the engine is part
+/// of this repository, and a reset of the machine would take the entire message
+/// history, the Telegram session and the database with it. One folder beside the
+/// code it belongs to means the project and its data can be backed up, moved or
+/// copied as a single thing.
+const DATA_SUBDIR: &str = "data";
 
-/// Where the reading engine keeps its data.
+/// Resolve the data folder inside the project.
+///
+/// The project root is found by walking up from the working directory, so this
+/// works the same in `tauri dev` (which runs from `src-tauri/` or the root) and in
+/// a packaged build, where the folder is copied in beside the executable.
+fn project_data_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    let mut bases: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        bases.push(cwd.clone());
+        bases.push(cwd.join(".."));
+    }
+    if let Ok(exe) = app.path().resource_dir() {
+        bases.push(exe.clone());
+        bases.push(exe.join(".."));
+    }
+
+    for base in bases {
+        let mut dir = base.as_path();
+        // Walk up until a folder that looks like the project is found: it has a
+        // `package.json` and an `engine` directory.
+        for _ in 0..5 {
+            if dir.join("package.json").exists() && dir.join("engine").is_dir() {
+                return Some(dir.join(DATA_SUBDIR));
+            }
+            match dir.parent() {
+                Some(p) => dir = p,
+                None => break,
+            }
+        }
+    }
+    None
+}
+
+/// The one data folder: messages, database, Telegram session, schedule export.
 ///
 /// One folder, deliberately: the messages it has read, its database, the Telegram
 /// session and the schedule export all live together, so there is nothing to keep
-/// in sync and one thing to back up. Resolved here and nowhere else — the
-/// schedule path, the credentials file and the child's `CLASSRADAR_DATA_DIR` are
-/// all derived from this, which is what stops the app and the engine from
-/// disagreeing about where they are.
+/// in sync and one thing to back up. Resolved here and nowhere else — the schedule
+/// path, the credentials file and the child's `CLASSRADAR_DATA_DIR` are all derived
+/// from this, which is what stops the app and the engine from disagreeing.
 #[tauri::command]
 fn engine_data_dir(app: tauri::AppHandle) -> String {
-    // Honour an explicit choice first, so a student can move their history.
+    // Honour an explicit choice first, so a student can still move their history.
     if let Ok(custom) = std::env::var("THETODO_ENGINE_DATA") {
         if !custom.trim().is_empty() {
             return custom;
         }
     }
-    default_data_dir(&app)
+    project_data_dir(&app)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| fallback_data_dir())
 }
 
-/// The one location, without needing an app handle, so the child process and the
-/// tests resolve exactly the same folder the app does.
-fn default_data_dir(app: &tauri::AppHandle) -> String {
-    let base = app
-        .path()
-        .app_data_dir()
-        .map(|d| d.parent().map(|p| p.to_path_buf()).unwrap_or(d))
-        .unwrap_or_default();
-    base.join(DATA_FOLDER).to_string_lossy().to_string()
+/// Last resort if the project root cannot be found at all.
+///
+/// Still inside the app's own data directory rather than a guess: a second
+/// location for the database is far worse than not starting, and this is the only
+/// case where two locations are possible.
+fn fallback_data_dir() -> String {
+    std::env::var("APPDATA")
+        .map(|a| std::path::Path::new(&a).join("TheToDo").join(DATA_SUBDIR).to_string_lossy().to_string())
+        .unwrap_or_else(|_| ".".to_string())
 }
 
 /// The schedule export, derived from the data folder rather than guessed at

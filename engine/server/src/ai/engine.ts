@@ -1,4 +1,4 @@
-import { db, getSetting } from "../db/index.js";
+import { db, getSetting, setSetting } from "../db/index.js";
 import type {
   Analysis,
   Channel,
@@ -462,15 +462,131 @@ async function tryCrossCheck(
   }
 }
 
+/**
+ * How many days of messages are worth understanding.
+ *
+ * A free AI tier cannot read a year of channel history, and trying to is what
+ * makes the whole thing unusable: the queue grows, every run is slower, and the
+ * useful recent messages end up behind months of noise. So the engine only
+ * *understands* a recent window, and the default is a week.
+ *
+ * This is deliberately not the same as deleting anything. Old messages stay in the
+ * database, so nothing is lost and any of it can be understood later on request —
+ * the student just has to choose to, rather than it being the default.
+ */
+export const DEFAULT_WINDOW_DAYS = 7;
+
+let windowDays = DEFAULT_WINDOW_DAYS;
+
+export function readingWindowDays(): number {
+  return windowDays;
+}
+
+/**
+ * Set the window, clamped to something a free tier can actually serve.
+ *
+ * One day is enough for a single paper class; 90 is about as far as a shared free
+ * key goes before every call starts being refused.
+ */
+export function setReadingWindowDays(days: number): number {
+  const n = Math.round(Number(days));
+  windowDays = Number.isFinite(n) ? Math.min(90, Math.max(1, n)) : DEFAULT_WINDOW_DAYS;
+  setSetting("read.windowDays", String(windowDays));
+  return windowDays;
+}
+
+/**
+ * The oldest message still inside the reading window.
+ *
+ * Filtered on the message's own date, not on when it was read. `created_at` is
+ * when the engine happened to fetch it, so a channel that was backfilled today
+ * would have a month of history all stamped today and the window would not
+ * restrict anything at all. `messages.date` is epoch seconds.
+ */
+function windowStartSec(days = windowDays): number {
+  return Math.floor(Date.now() / 1000) - days * 24 * 60 * 60;
+}
+
+/**
+ * Only messages inside the window count as pending.
+ *
+ * This is the whole fix. The raw rows stay; they simply are not scheduled, so a
+ * free provider is never asked to read a fortnight of noise before it reaches
+ * today's announcement.
+ */
 export function pendingMessageCount(): number {
   const row = db
     .prepare(
       `SELECT COUNT(*) AS n FROM messages m
        LEFT JOIN analysis a ON a.message_id = m.id
-       WHERE a.message_id IS NULL OR a.provider = 'error'`,
+       WHERE m.date >= ?
+         AND (a.message_id IS NULL OR a.provider = 'error')`,
     )
-    .get() as { n: number };
+    .get(windowStartSec()) as { n: number };
   return row.n;
+}
+
+/**
+ * Clear the understanding of anything that has fallen out of the window.
+ *
+ * Without this, widening and narrowing the window leaves stale analysis behind and
+ * the export can still surface a class from six weeks ago as if it were current.
+ * The messages themselves are never deleted.
+ */
+export function pruneAnalysisToWindow(days = windowDays): number {
+  const res = db
+    .prepare(
+      `DELETE FROM analysis
+       WHERE message_id IN (SELECT id FROM messages WHERE date < ?)`,
+    )
+    .run(windowStartSec(days));
+  return Number(res.changes ?? 0);
+}
+
+/** Messages in the window, oldest first — the order the student actually needs. */
+export function windowedMessageCount(days = windowDays): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM messages WHERE date >= ?")
+    .get(windowStartSec(days)) as { n: number };
+  return row.n;
+}
+
+/** Messages kept but not read, which is what the window is deliberately ignoring. */
+export function outOfWindowCount(days = windowDays): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM messages WHERE date < ?")
+    .get(windowStartSec(days)) as { n: number };
+  return row.n;
+}
+
+/**
+ * The window as the student will see it, with the dates spelled out.
+ *
+ * Reported in words as well as counts, because "880 pending" is a number with no
+ * shape to it, and "the last 7 days · 214 to read · 1,130 older, kept" is a job
+ * with an end to it.
+ */
+export function readingWindowSummary(days = windowDays) {
+  return {
+    days,
+    inWindow: windowedMessageCount(days),
+    pending: pendingMessageCount(),
+    outOfWindow: outOfWindowCount(days),
+    from: isoFromEpoch(windowStartSec(days)),
+    to: isoFromEpoch(Math.floor(Date.now() / 1000)),
+    oldestKept: oldestMessageDate(),
+  };
+}
+
+function isoFromEpoch(sec: number): string {
+  return new Date(sec * 1000).toISOString().slice(0, 10);
+}
+
+function oldestMessageDate(): string | null {
+  const row = db.prepare("SELECT MIN(date) AS d FROM messages").get() as {
+    d: number | null;
+  };
+  return row.d ? isoFromEpoch(row.d) : null;
 }
 
 /** A message row joined with its channel columns, as returned by the queries. */
@@ -488,6 +604,11 @@ export interface RawMessageRow extends Omit<Message, "links"> {
  * Messages that have never been analysed, plus ones whose last attempt failed.
  * Shared free tiers return 429s and truncated replies, so a failure is a
  * "try again later", not a permanent verdict.
+ *
+ * Only messages inside the reading window are offered. Everything else stays in
+ * the database untouched, so the window can be widened later and the older
+ * messages can still be read — it just is not the default, because a free tier
+ * would spend its whole quota on history the student already attended.
  */
 export function unanalyzedMessages(limit: number, priorityFirst = true): RawMessageRow[] {
   // Oldest messages first: the backlog is history, and history sets the baseline
@@ -503,11 +624,12 @@ export function unanalyzedMessages(limit: number, priorityFirst = true): RawMess
        FROM messages m
        JOIN channels c ON c.id = m.channel_id
        LEFT JOIN analysis a ON a.message_id = m.id
-       WHERE a.message_id IS NULL OR a.provider = 'error'
+       WHERE m.created_at >= ?
+         AND (a.message_id IS NULL OR a.provider = 'error')
        ORDER BY ${order}
        LIMIT ?`,
     )
-    .all(limit) as RawMessageRow[];
+    .all(windowStartSec(), limit) as RawMessageRow[];
 }
 
 export type { Analysis, Extraction };

@@ -99,6 +99,7 @@ export function ChannelsPanel({
   );
   const pct = totals.messages ? Math.round((totals.understood / totals.messages) * 100) : 0;
   const unreadable = channels.filter((c) => c.enabled && c.last_scanned_id === 0);
+  const window_ = state?.readingWindow ?? null;
 
   const setEnabled = async (c: EngineChannel, enabled: boolean) => {
     setBusy(`t${c.id}`);
@@ -160,7 +161,9 @@ export function ChannelsPanel({
         <span className="text-[10.5px] text-slate-500 tabular-nums">{pct}% read</span>
         {typeof state?.pendingAnalysis === 'number' && state.pendingAnalysis > 0 && (
           <span className="text-[10.5px] text-amber-300/90 tabular-nums">
-            {state.pendingAnalysis} not yet understood
+            {window_
+              ? `${state.pendingAnalysis} of ${window_.inWindow} in the last ${window_.days}d to read`
+              : `${state.pendingAnalysis} not yet understood`}
           </span>
         )}
         <button

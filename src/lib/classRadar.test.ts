@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { fmtDate, fmtRange, isUpcoming, toPlannerSubject, todayISO } from '@/lib/classRadar';
 import type { ScheduleExport } from '@/lib/classRadar';
@@ -8,22 +7,31 @@ import type { ScheduleExport } from '@/lib/classRadar';
 /**
  * The contract between two separate programs.
  *
- * ClassRadar writes schedule.json and this app reads it. Nothing in the
+ * The reading engine writes schedule.json and this app reads it. Nothing in the
  * type system links them, so the only thing that catches a drift is this test
  * running against the real file. When it is absent the suite still passes, with
  * a fixture instead, so the shape is always covered.
  */
 
-const REAL = path.join(
-  process.env.APPDATA ?? os.homedir(),
-  'ClassRadar',
-  'data',
-  'schedule.json'
-);
+/**
+ * Where the real export lives, resolved rather than guessed.
+ *
+ * It was a hard-coded `%APPDATA%\ClassRadar\data`, which is exactly the sort of
+ * second copy of "where the data is" that goes stale: the folder moved into the
+ * project and the test quietly stopped running against anything. The data folder
+ * is now `<project>/data`, with the environment as an override — the same order the
+ * app and the engine use.
+ */
+const REAL = process.env.THETODO_ENGINE_DATA
+  ? path.join(process.env.THETODO_ENGINE_DATA, 'schedule.json')
+  : path.join(process.cwd(), 'data', 'schedule.json');
+
+/** The fixture is the fallback, and a committed file is not a substitute for the real one. */
+const FIXTURE = path.join(__dirname, 'fixtures', 'schedule.json');
 
 function readExport(): { data: ScheduleExport; source: string } | null {
-  const file = fs.existsSync(REAL) ? REAL : path.join(__dirname, 'fixtures', 'schedule.json');
-  if (!fs.existsSync(file)) return null;
+  const file = fs.existsSync(REAL) ? REAL : fs.existsSync(FIXTURE) ? FIXTURE : null;
+  if (!file) return null;
   return { data: JSON.parse(fs.readFileSync(file, 'utf8')) as ScheduleExport, source: file };
 }
 
@@ -91,9 +99,15 @@ describe('the schedule export contract', () => {
     }
   });
 
-  it('read the real file when there is one', () => {
+  it('read the real file rather than the fixture', () => {
     if (found) {
-      expect(found.source).toContain('ClassRadar');
+      // The point of this test is that the shape is checked against what the engine
+      // actually writes. A committed fixture passing instead would make it look
+      // covered when it had checked nothing, so the real file has to be the one
+      // used. It lives in the project's own data folder now, and the environment
+      // still overrides it.
+      expect(fs.existsSync(REAL)).toBe(true);
+      expect(found.source).toBe(REAL);
     }
   });
 });
