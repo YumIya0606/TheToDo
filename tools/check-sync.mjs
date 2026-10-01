@@ -317,6 +317,91 @@ if (rustMain) {
   }
 }
 
+/**
+ * Every nav entry must point at a view that exists.
+ *
+ * "List View" was wired to `dashboard`, so the task list could not be reached from
+ * the sidebar at all — the student clicked it and got the overview, where class
+ * work and their own long-term tasks sat mixed together with no way to separate
+ * them. Nothing caught it: the type is a plain string, the component existed, the
+ * build was clean and all 67 tests passed. The UI probe found it by clicking.
+ */
+const sidebar = read(path.join(ROOT, 'src', 'components', 'common', 'Sidebar.tsx'));
+const appSource = read(path.join(ROOT, 'src', 'App.tsx'));
+if (sidebar && appSource) {
+  const navEntries = [
+    ...[...sidebar.matchAll(/\{\s*icon:\s*\w+,\s*label:\s*'([^']+)',\s*view:\s*'([^']+)'/g)],
+    ...[...sidebar.matchAll(/\{\s*view:\s*'([^']+)',\s*label:\s*'([^']+)'\s*\}/g)].map((m) => ({
+      1: m[2],
+      2: m[1],
+    })),
+  ].map((m) => ({ label: m[1], view: m[2] }));
+
+  const rendered = new Set(
+    [...appSource.matchAll(/case\s+'([a-z]+)':/g)].map((m) => m[1])
+  );
+
+  add(
+    'the sidebar has nav entries to check',
+    navEntries.length > 0,
+    'no nav entries were parsed from Sidebar.tsx'
+  );
+  for (const { label, view } of navEntries) {
+    add(
+      `nav "${label}" points at a view that exists`,
+      rendered.has(view),
+      `navigates to '${view}', which App does not render`
+    );
+  }
+  const unreachable = [...rendered].filter(
+    (v) => !navEntries.some((n) => n.view === v) && v !== 'settings'
+  );
+  add(
+    'every view App renders is reachable from the sidebar',
+    unreachable.length === 0,
+    `no nav entry points at: ${unreachable.join(', ')}`
+  );
+}
+
+/**
+ * The sidebar's icon-only buttons need accessible names.
+ *
+ * The settings button was a bare gear with no title and no label, so a screen
+ * reader announced it as an unlabelled button — and the UI probe could not even
+ * find it to click. These four are matched on their handler, which is specific to
+ * this file's markup; a generic "button with no text" regex cannot tell an icon
+ * button from one whose text is on a later line, and a check that cries wolf is
+ * worse than none.
+ */
+if (sidebar) {
+  for (const marker of [
+    'onClick={toggleTheme}',
+    "onClick={() => setView('settings')}",
+    'onClick={toggleFocusMode}',
+    "onClick={() => invoke('toggle_quick_capture')",
+  ]) {
+    const at = sidebar.indexOf(marker);
+    add(
+      `sidebar control "${marker.slice(0, 34)}…" exists`,
+      at !== -1,
+      'the sidebar no longer has this control'
+    );
+    if (at === -1) continue;
+
+    // The attribute block runs from the handler to `className`. Scanning to the
+    // first ">" does not work, because an arrow function contains one: the `=>` in
+    // `onClick={() => ...}` is not the end of the tag.
+    const rest = sidebar.slice(at, at + 500);
+    const end = rest.indexOf('className=');
+    const attrs = end === -1 ? rest : rest.slice(0, end);
+    add(
+      `sidebar control "${marker.slice(0, 34)}…" has an accessible name`,
+      /aria-label=/.test(attrs) || /title=/.test(attrs),
+      'an icon-only button with neither aria-label nor title'
+    );
+  }
+}
+
 /* ------------------------------------------------------------- report */
 
 const failed = reports.filter((r) => !r.ok);

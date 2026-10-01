@@ -177,9 +177,14 @@ export function ClassesView({
             <p className="text-sm font-semibold text-slate-200">Reading engine</p>
             <p className="text-xs text-slate-500 mt-0.5">
               {data
-                ? `${data.counts.messages.toLocaleString()} messages read · ${data.counts.understood.toLocaleString()} understood · last export ${new Date(
-                    data.generatedAt
-                  ).toLocaleString('en-GB')}`
+                ? // Read through a counter rather than straight off the object: a
+                  // schedule file written by an older build can be missing a count,
+                  // and one absent number should not take the whole screen with it.
+                  `${fmtNum(data.counts?.messages)} messages read · ${fmtNum(
+                    data.counts?.understood
+                  )} understood · last export ${
+                    data.generatedAt ? new Date(data.generatedAt).toLocaleString('en-GB') : 'unknown'
+                  }`
                 : 'Not running yet, or nothing has been read yet.'}
             </p>
           </div>
@@ -247,9 +252,9 @@ export function ClassesView({
           {/* Counts */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Stat label="Upcoming" value={upcoming.length} accent />
-            <Stat label="Study plan" value={data.counts.boosterPosts} />
-            <Stat label="Links" value={data.counts.links} />
-            <Stat label="Understood" value={data.counts.understood} />
+        <Stat label="Study plan" value={fmtNum(data.counts?.boosterPosts)} />
+        <Stat label="Links" value={fmtNum(data.counts?.links)} />
+        <Stat label="Understood" value={fmtNum(data.counts?.understood)} />
           </div>
 
           {toast && (
@@ -313,7 +318,7 @@ export function ClassesView({
           <div className="flex items-center gap-1.5 border-b border-white/10">            {(
               [
                 ['classes', `Classes (${upcoming.length})`, CalendarClock],
-                ['study-plan', `Study plan (${data.boosterPlan.length})`, Zap],
+                ['study-plan', `Study plan (${data.boosterPlan?.length ?? 0})`, Zap],
               ] as const
             ).map(([key, label, Icon]) => (
               <button
@@ -363,7 +368,7 @@ export function ClassesView({
             <StudyPlanList plan={data.boosterPlan} />
           )}
 
-          {data.notes.length > 0 && (
+          {data.notes?.length > 0 && (
             <div className="text-[10.5px] text-slate-600 space-y-1">
               {data.notes.map((n, i) => (
                 <p key={i}>· {n}</p>
@@ -376,15 +381,21 @@ export function ClassesView({
   );
 }
 
-function Stat({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
+function Stat({ label, value, accent }: { label: string; value: number | string | undefined; accent?: boolean }) {
   return (
     <div className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
       <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
       <p className={cn('text-xl font-bold tabular-nums mt-0.5', accent ? 'text-cyan-300' : 'text-white')}>
-        {value}
+        {fmtNum(value)}
       </p>
     </div>
   );
+}
+
+/** A missing count reads as an em dash rather than crashing the screen. */
+function fmtNum(n: number | string | undefined): string {
+  if (typeof n === 'string') return n;
+  return typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString() : '—';
 }
 
 function EventList({

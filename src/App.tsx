@@ -578,7 +578,11 @@ function App() {
   const isSilentBoy = currentView === 'silentboy';
 
   return (
-    <div className={cn(
+    // `data-view` is a test hook: `tools/probe-ui.cjs` reads it to tell "the click
+    // did not change the view" apart from "the view rendered something wrong",
+    // which are very different bugs and impossible to tell apart from the text
+    // alone. It costs one attribute and nothing reads it in the app.
+    <div data-view={currentView} className={cn(
       "flex h-screen w-screen font-sans selection:bg-cyan-500/30 overflow-hidden transition-colors duration-500 relative",
       isSilentMode || isSilentBoy
         ? "bg-[#000000] text-white"

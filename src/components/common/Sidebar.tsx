@@ -1,14 +1,15 @@
-import { 
-  ClipboardList, 
-  Settings, 
-  Sun, 
-  FileText, 
-  Tag, 
-  BookOpen, 
+import {
+  ClipboardList,
+  Settings,
+  Sun,
+  FileText,
+  Tag,
+  BookOpen,
   ChevronDown,
   Target,
   Terminal,
   CalendarClock,
+  LayoutDashboard,
   Zap,
   Moon,
   Play,
@@ -21,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { useState } from 'react';
 
 const mainNavItems = [
+  { icon: LayoutDashboard, label: 'Overview', view: 'dashboard' },
   { icon: CalendarClock, label: 'Planner', view: 'planner' },
   { icon: Radio, label: 'Classes', view: 'classes' },
   { icon: Play, label: 'Boosters', view: 'boosters' },
@@ -31,8 +33,16 @@ const mainNavItems = [
   { icon: Terminal, label: 'Automation', view: 'automation' },
 ];
 
+/**
+ * The task sub-views.
+ *
+ * "List View" pointed at `dashboard`, which meant the actual task list was
+ * unreachable: the student clicked it and got the overview, where class work and
+ * their own long-term tasks were mixed together with no way to tell them apart.
+ * The overview now has its own entry above, and this genuinely goes to the list.
+ */
 const taskSubViews = [
-  { view: 'dashboard', label: 'List View' },
+  { view: 'list', label: 'List View' },
   { view: 'kanban', label: 'Kanban' },
   { view: 'matrix', label: 'Matrix' },
 ];
@@ -186,6 +196,7 @@ export function Sidebar() {
           <button
             onClick={() => invoke('toggle_quick_capture').catch((e) => console.error(e))}
             title="Quick Capture (Ctrl+Shift+X)"
+            aria-label="Quick Capture"
             className={cn(
               "flex-1 p-3 rounded-xl flex items-center justify-center transition-all duration-300",
               currentView === 'silentboy'
@@ -201,6 +212,7 @@ export function Sidebar() {
           <button
             onClick={toggleFocusMode}
             title="Focus Mode"
+            aria-label="Focus Mode"
             className={cn(
               "flex-1 p-3 rounded-xl flex items-center justify-center transition-all duration-300",
               isActive 
@@ -215,6 +227,8 @@ export function Sidebar() {
           
           <button
             onClick={toggleTheme}
+            title={theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
+            aria-label={theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
             className={cn(
               "flex-1 p-3 rounded-xl flex items-center justify-center transition-all duration-300",
               theme === 'dark'
@@ -227,11 +241,15 @@ export function Sidebar() {
           
           <button
             onClick={() => setView('settings')}
+            title="Settings"
+            aria-label="Settings"
             className={cn(
               "flex-1 p-3 rounded-xl flex items-center justify-center transition-all duration-300",
-              theme === 'dark'
-                ? "bg-[#060f1c] text-slate-400 hover:text-cyan-400 hover:bg-[#0f2442]"
-                : "bg-slate-100 text-slate-500 hover:text-slate-900 hover:bg-white"
+              currentView === 'settings'
+                ? "bg-cyan-500 text-white shadow-[0_0_15px_rgba(6,182,212,0.5)]"
+                : theme === 'dark'
+                  ? "bg-[#060f1c] text-slate-400 hover:text-cyan-400 hover:bg-[#0f2442]"
+                  : "bg-slate-100 text-slate-500 hover:text-slate-900 hover:bg-white"
             )}
           >
             <Settings className="h-5 w-5" />

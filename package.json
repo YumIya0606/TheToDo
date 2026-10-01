@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check:sync": "node tools/check-sync.mjs",
+    "check:ui": "node tools/probe-ui.cjs",
     "check:perf": "vitest run src/lib/perf-boosters.test.ts",
     "build:web": "vite build",
     "build:engine": "node engine/build.mjs",
@@ -20,7 +21,7 @@
     "engine:verify": "tsx engine/tools/test-pipeline.ts",
     "check:sinhala": "tsx engine/tools/check-sinhala.ts",
     "check:encoding": "node engine/tools/fix-encoding.mjs .",
-    "check:all": "npm run check:sync && npm run check:sinhala && npm test"
+    "check:all": "npm run check:sync && npm run check:sinhala && npm test && npm run check:ui"
   },
   "dependencies": {
     "@codemirror/lang-python": "^6.2.1",
