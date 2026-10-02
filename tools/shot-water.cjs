@@ -38,7 +38,7 @@ async function main() {
       `--user-data-dir=${PROFILE}`,
       '--no-first-run',
       '--hide-scrollbars',
-      '--window-size=1500,420',
+      '--window-size=1500,620',
       'about:blank',
     ],
     { stdio: 'ignore' }

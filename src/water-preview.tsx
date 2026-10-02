@@ -19,7 +19,7 @@ function Tile({ level }: { level: number }) {
   return (
     <div className="flex flex-col items-center gap-3">
       {/* The parent is sized; the water fills it. */}
-      <div className="relative h-48 w-48">
+      <div className="relative h-64 w-64">
         <WaterFill progressPct={level} />
       </div>
       <span className="text-[10px] uppercase tracking-widest text-slate-500">{level}%</span>

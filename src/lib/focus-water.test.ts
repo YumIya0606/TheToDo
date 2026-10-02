@@ -143,6 +143,35 @@ describe('the water is drawn, not simulated', () => {
   });
 
   /**
+   * The water was painted over the rim, which read as the water being outside the
+   * circle — and was reported as exactly that, twice, by someone looking at it.
+   *
+   * It was not a clipping problem. The tube clipped correctly, and a geometry probe
+   * confirmed the water was inside it. The cause was that `transform` promotes the
+   * water to its own composited layer, and a composited layer paints *above*
+   * ordinary content regardless of its position in the DOM — so the rim being later
+   * in the markup made no difference at all.
+   *
+   * Two changes, and either alone would do: the water is inset by the rim's width
+   * so it cannot reach it, and the rim is promoted with an explicit z-index above
+   * it. Checked here so neither can be dropped.
+   */
+  it('keeps the water inside the rim and the rim above the water', () => {
+    // The water is inset by the rim's width.
+    expect(water).toMatch(/const RIM = \d+;/);
+    expect(water).toMatch(/inset: RIM_PX/);
+    expect(water).toMatch(/zIndex: 0/);
+    // And the rim is promoted, with a z-index above it.
+    expect(water).toMatch(/zIndex: 1/);
+    expect(water).toMatch(/transform: 'translateZ\(0\)'/);
+    // With a real border. `border-slate-800` only sets the colour; the style came
+    // from a utility class that was removed with the move to inline styles, and a
+    // border with a width and no style draws nothing at all.
+    expect(water).toMatch(/borderStyle: 'solid'/);
+    expect(water).toMatch(/borderWidth: RIM_PX/);
+  });
+
+/**
    * A full tube has no air above the water, so there is no interface to draw —
    * and a wave along the top of a full circle reads as a seam.
    */

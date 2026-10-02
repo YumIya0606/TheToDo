@@ -28,6 +28,18 @@ import { cn } from '@/lib/utils';
  * an hour, and the browser does the moving between them.
  */
 
+/** How thick the rim is. The water is inset by this, so it never reaches it. */
+const RIM = 6;
+/**
+ * As a CSS length.
+ *
+ * Written out rather than passed as a number: React only appends `px` to a fixed
+ * list of properties, and `inset` is not on it — so `inset: 6` is not `6px`, it is
+ * invalid and silently dropped, which left the water inset by nothing and the tube
+ * rendering with no rim at all.
+ */
+const RIM_PX = `${RIM}px`;
+
 /**
  * Two whole sine periods across the viewBox, so the start and end of the path are
  * the same height and translating by exactly half the width loops without a seam.
@@ -97,12 +109,24 @@ export function WaterFill({ progressPct, className }: { progressPct: number; cla
         which it does not. `bottom: 100%` on the wave layers puts them exactly on
         its top edge, so the waves move with the water rather than being placed
         near it.
+
+        It is inset by the width of the rim, which is the actual fix for the water
+        appearing outside the border. That was not a clipping problem: the tube
+        clips correctly, and the geometry probe confirmed it. The water was being
+        painted *on top of* the rim instead of behind it, because `transform`
+        promotes the water to its own composited layer and a composited layer is
+        painted above ordinary content regardless of the order it appears in the
+        DOM. Not having the water reach the rim at all removes the question.
       */}
       <div
-        className="absolute inset-0"
+        className="absolute overflow-hidden"
         style={{
+          inset: RIM_PX,
           transform: `translateY(${(100 - level).toFixed(3)}%)`,
           transition: 'transform 420ms cubic-bezier(0.4, 0, 0.2, 1)',
+          // Below the rim explicitly. `z-index` is what settles an ordering
+          // between a promoted layer and a plain element; DOM order alone does not.
+          zIndex: 0,
         }}
       >
         <div
@@ -146,12 +170,31 @@ export function WaterFill({ progressPct, className }: { progressPct: number; cla
         )}
       </div>
 
-      {/* The glass: rim, glow and inner shadow. */}
+      {/*
+        The glass: rim, glow and inner shadow.
+
+        Promoted to its own layer and given an explicit z-index, for the same
+        reason the water was: the water is composited by its transform, and a
+        composited layer paints above anything that is not — including a border
+        that appears later in the DOM. Without this the rim was being drawn under
+        the water at the lower left and right, which read as the water escaping
+        the circle when it was actually drawing over the edge of it.
+      */}
       <div
-        className="absolute inset-0 rounded-full border-[6px] border-slate-800"
+        className="absolute rounded-full border-slate-800 pointer-events-none"
         style={{
-          boxShadow:
-            '0 0 40px rgba(0,180,255,0.4), inset 0 0 34px 8px rgba(0, 8, 24, 0.5)',
+          inset: 0,
+          borderWidth: RIM_PX,
+          // Stated rather than left to a utility class. `border-slate-800` only
+          // sets the colour; the style came from the `border-[6px]` class that was
+          // removed when this moved to inline styles, and a border with a width and
+          // no style draws nothing.
+          borderStyle: 'solid',
+          zIndex: 1,
+          // Promoting this too puts the two on equal footing, so the z-index
+          // decides rather than layer promotion.
+          transform: 'translateZ(0)',
+          boxShadow: '0 0 40px rgba(0,180,255,0.4), inset 0 0 34px 8px rgba(0, 8, 24, 0.5)',
         }}
       />
     </div>
