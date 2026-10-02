@@ -206,13 +206,14 @@ async function main() {
   const LEVEL = Number(process.env.WATER_LEVEL || 55);
   const forced = await evaluate(`
     (() => {
-      // React owns this element's inline height and re-applies it on every tick,
-      // which is once a second — so a plain assignment lasts about a frame.
-      // 'important' beats an inline style, which is the only way to hold it.
+      // The water is moved with a transform, not sized, so that is what has to be
+      // overridden. React re-applies it every tick — once a second — so a plain
+      // assignment lasts about a frame; 'important' beats an inline style.
       const water = [...document.querySelectorAll('div')].find(
-        (d) => d.style.height && d.style.transition);
+        (d) => d.style.transform && d.style.transition);
       if (!water) return 'no water element';
-      water.style.setProperty('height', '${LEVEL}%', 'important');
+      water.style.setProperty('transition', 'none', 'important');
+      water.style.setProperty('transform', 'translateY(${100 - LEVEL}%)', 'important');
       return true;
     })()
   `);
@@ -221,50 +222,42 @@ async function main() {
   console.log('  view:', await evaluate(`document.querySelector('[data-view]')?.getAttribute('data-view')`));
   console.log('');
 
+  /**
+   * What is actually in focus mode, now that the water is not a canvas.
+   *
+   * The question this exists to answer changed twice: first "is the context still
+   * alive", then "is the circle white", and now it is simpler — is anything
+   * painting past the edge of the tube. The canvas-specific reading was deleted
+   * rather than adapted, because a `getContext` call on a div is the kind of thing
+   * that quietly stops working the moment the implementation changes.
+   */
   const report = await evaluate(`
     (() => {
-      const canvas = document.querySelector('canvas');
-      if (!canvas) return { error: 'no canvas is rendered at all' };
+      const tube = [...document.querySelectorAll('div')].find(
+        (d) => d.className.includes('rounded-full') && d.className.includes('overflow-hidden'));
+      if (!tube) return { error: 'no water element is rendered at all' };
 
-      const rect = canvas.getBoundingClientRect();
-      const gl = canvas.getContext('webgl');
-      const attrs = canvas.getAttribute('style') || '';
-      const cs = getComputedStyle(canvas);
-      const parent = canvas.parentElement;
-      const pcs = parent ? getComputedStyle(parent) : null;
-
-      // What is painted where the middle of the circle is?
-      const midX = rect.left + rect.width / 2;
-      const midY = rect.top + rect.height / 2;
-      const stack = document.elementsFromPoint(midX, midY).map((e) => {
-        const s = getComputedStyle(e);
-        return e.tagName.toLowerCase() +
-          (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ').slice(0,3).join('.') : '') +
-          ' bg=' + (s.backgroundColor || 'none');
+      const box = tube.getBoundingClientRect();
+      const cs = getComputedStyle(tube);
+      const waves = [...tube.querySelectorAll('svg')].map((s) => {
+        const r = s.getBoundingClientRect();
+        const wb = s.parentElement.getBoundingClientRect();
+        return {
+          size: Math.round(r.width) + 'x' + Math.round(r.height),
+          // How far the wave layer reaches past the tube, before clipping.
+          layerWidth: Math.round(wb.width),
+          pastRight: Math.round(wb.right - box.right),
+          pastLeft: Math.round(box.left - wb.left),
+          clips: cs.overflow,
+        };
       });
 
-      let pixels = null;
-      try {
-        const w = canvas.width, h = canvas.height;
-        const px = new Uint8Array(w * h * 4);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
-        let painted = 0, white = 0;
-        for (let i = 0; i < px.length; i += 4) {
-          if (px[i + 3] > 8) painted++;
-          if (px[i] > 240 && px[i+1] > 240 && px[i+2] > 240 && px[i+3] > 8) white++;
-        }
-        pixels = { w, h, painted, white, total: w * h };
-      } catch (e) { pixels = { error: String(e) }; }
-
       return {
-        canvas: { w: canvas.width, h: canvas.height,
-                  css: rect.width + 'x' + rect.height, className: canvas.className },
-        computed: { background: cs.backgroundColor, imageRendering: cs.imageRendering,
-                    opacity: cs.opacity, filter: cs.filter },
-        parentBackground: pcs ? pcs.backgroundColor : null,
-        contextLost: gl ? gl.isContextLost() : 'no context',
-        pixels,
-        stack,
+        tube: Math.round(box.width) + 'x' + Math.round(box.height),
+        overflow: cs.overflow,
+        borderRadius: cs.borderRadius,
+        waves,
+        animatedElements: tube.querySelectorAll('[style*="water-travel"],[style*="water-drift"]').length,
         reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
         visibility: document.visibilityState,
       };
@@ -273,28 +266,23 @@ async function main() {
 
   console.log(JSON.stringify(report, null, 2));
 
-  /**
-   * Read the pixel the student actually sees.
-   *
-   * `readPixels` returns nothing useful here: without `preserveDrawingBuffer` the
-   * drawing buffer is cleared once it has been composited, so it reads as empty
-   * whether or not anything was drawn. A screenshot of the page is the only honest
-   * way to answer "is the circle blue or is it white", which is the whole question.
-   */
-  const shot = await send('Page.captureScreenshot', { format: 'png' });
+/**
+ * The screenshot is the point of this script.
+ *
+ * It was written when the water was a WebGL shader and `readPixels` was the way
+ * to check it — which does not work at all now, because without
+ * `preserveDrawingBuffer` the drawing buffer is cleared once composited and reads
+ * as empty whether or not anything was drawn. A screenshot is the only honest way
+ * to answer "does the circle look like water", which is the whole question.
+ *
+ * The centre sample was deleted with it: it was looking for a canvas, and there
+ * is no longer one to find.
+ */
+const shot = await send('Page.captureScreenshot', { format: 'png' });
   // Written outside the temp profile, which this script deletes on the way out.
   const out = path.join(process.cwd(), 'tools', 'focus-check.png');
   fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
-
-  const centre = await evaluate(`
-    (() => {
-      const c = document.querySelector('canvas');
-      const r = c.getBoundingClientRect();
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * 0.75) };
-    })()
-  `);
   console.log(`\n  screenshot: ${out}`);
-  console.log(`  circle centre sampled at ${centre.x},${centre.y}`);
 
   if (errors.length) {
     console.log('\n  page errors:');

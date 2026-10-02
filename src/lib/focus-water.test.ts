@@ -73,11 +73,15 @@ describe('the water is drawn, not simulated', () => {
 
   /**
    * The one thing React is allowed to change is the level, and it changes once an
-   * hour — not sixty times a second.
+   * hour — not sixty times a second. And it changes it with a transform, so the
+   * water rising is the compositor's work: `height` would be a layout change on
+   * every frame of the drain, which is the exact cost this replacement exists to
+   * remove.
    */
-  it('changes only the water level from React', () => {
-    expect(water).toMatch(/height:\s*`\$\{level\}%`/);
-    expect(water).toMatch(/transition: 'height/);
+  it('moves the level with a transform rather than a height', () => {
+    expect(water).toMatch(/translateY\(\$\{\(100 - level\)/);
+    expect(water).toMatch(/transition: 'transform/);
+    expect(water).not.toMatch(/height: `\$\{level\}%`/);
   });
 
   /**
@@ -87,33 +91,62 @@ describe('the water is drawn, not simulated', () => {
    * The surface was first a translucent tint with `mix-blend-mode: screen` over
    * the water, which screened a light colour over already-bright water and so
    * added nothing — the waterline stayed perfectly flat and the whole effect was a
-   * pie chart. It is now filled with the water gradient *inside* the SVG, so the
-   * wave's silhouette is the waterline. That is why the gradient lives there.
+   * pie chart. Then it became a CSS *background*, which needs a `background-size`
+   * in both axes to match its element; guessing it squashed the crests into lumps
+   * and let a bright band show past the edge of the circle.
+   *
+   * It is now the established shape, looked up rather than worked out: a real
+   * inline `<svg>`, twice the width of the tube, sitting at `bottom: 100%` of the
+   * water, translating by exactly half its own width.
    */
-  it('fills the wave with the water gradient rather than screening a tint over it', () => {
-    expect(water).toMatch(/linearGradient/);
+  it('uses real inline SVG elements rather than CSS backgrounds or blend modes', () => {
+    expect(water).toMatch(/<svg/);
+    expect(water).toMatch(/preserveAspectRatio="none"/);
     expect(water).not.toMatch(/mixBlendMode/);
-    // The path is filled from the gradient, not from a flat colour.
-    expect(water).toMatch(/fill='url\(#g\)'/);
+    expect(water).not.toMatch(/data:image\/svg\+xml/);
   });
 
   /**
-   * Two waves at different periods, so the surface never visibly repeats. A single
-   * tile repeats within about half a minute, which is long enough to notice during
-   * an hour-long session.
+   * The loop is seamless for one specific reason, and it is easy to break by
+   * nudging a number: the path covers exactly two whole periods across its
+   * viewBox, and the layer translates by exactly half its own width. Get either
+   * wrong and the surface jumps once per cycle, which is the most commonly
+   * reported flaw in hand-rolled waves.
    */
-  it('uses two waves so the surface does not visibly repeat', () => {
-    const waves = water.match(/const SURFACE_\w+ = wave\(/g) ?? [];
-    expect(waves.length).toBeGreaterThanOrEqual(2);
-    expect(water).toMatch(/linear infinite/);
-    expect(water).toMatch(/linear infinite reverse/);
+  it('loops without a seam: two whole periods, translated by half the width', () => {
+    const path = water.match(/M0,14[\s\S]*?Z/)?.[0] ?? '';
+    expect(path).toBeTruthy();
+    // An even number of curve segments, so it closes at its starting height.
+    expect((path.match(/C/g) ?? []).length % 2).toBe(0);
+    expect(water).toMatch(/viewBox="0 0 1440 32"/);
+    expect(water).toMatch(/w-\[200%\]/);
+    expect(water).toMatch(/translate3d\(-50%, 0, 0\)/);
   });
 
   /**
-   * A full circle has no air above the water, so there is no interface to draw —
-   * and a wave at the top of a full circle reads as a seam.
+   * The waves ride on the water rather than being placed near it, so the surface
+   * cannot drift away from the level however high or low it goes.
    */
-  it('does not draw a surface on a circle that is full', () => {
+  it('puts the waves on the waterline itself', () => {
+    expect(water).toMatch(/bottom: '100%'/);
+  });
+
+  /**
+   * Two layers, different speeds and different geometry, so the surface never
+   * visibly repeats and never lines up into a beat.
+   */
+  it('layers two waves at different speeds', () => {
+    expect((water.match(/<WaveLayer/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(water).toMatch(/duration=\{9\}/);
+    expect(water).toMatch(/duration=\{6\}/);
+    expect(water).toMatch(/reverse/);
+  });
+
+  /**
+   * A full tube has no air above the water, so there is no interface to draw —
+   * and a wave along the top of a full circle reads as a seam.
+   */
+  it('draws no surface on a tube that is empty or full', () => {
     expect(water).toMatch(/hasSurface = level > [\d.]+ && level < \d+/);
   });
 
