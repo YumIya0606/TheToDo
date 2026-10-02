@@ -258,6 +258,15 @@ function App() {
     let running = true;
 
     const tickFrame = () => {
+      // Nothing to animate into a window nobody is looking at. The drain is short
+      // so this saves very little, but the rule is worth keeping uniform: every
+      // animation loop in the app stops when the window is hidden, and a check
+      // enforces it.
+      if (document.visibilityState === 'hidden') {
+        animatingRef.current = false;
+        return;
+      }
+
       const target = fluidProgressPct;
       const cur = displayedRef.current;
 

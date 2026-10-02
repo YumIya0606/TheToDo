@@ -86,6 +86,42 @@ void main() {
 }
 `;
 
+/**
+ * Frame budget.
+ *
+ * Measured, not guessed — `tools/bench-water.cjs` runs the shader above at these
+ * settings and samples real CPU from Windows:
+ *
+ *   256px, drawing continuously   6.22 s CPU/s
+ *   256px, capped at 20fps        0.99 s CPU/s
+ *   256px, capped at 12fps        0.90 s CPU/s
+ *   128px, capped at 12fps        0.32 s CPU/s   <- what this uses
+ *   paused                        0.05 s CPU/s
+ *
+ * Nineteen times less, and the reason is that cost followed the number of draws and
+ * nothing else. The waves move at 1.1 to 3.0 radians a second — the fastest is a
+ * highlight that completes a cycle every two seconds — so at twelve frames a second
+ * there are still twenty-five samples across it. The previous version drew about
+ * sixty of them per second for something nobody can tell apart, and that is what
+ * held a GPU process at 6% indefinitely.
+ *
+ * Sixty is kept only for the second after the water level actually changes, which
+ * is the one movement a person would notice being stepped.
+ *
+ * **On memory, what the measurement does *not* show:** a separate run compared
+ * leaving the animation with cancelling it against deleting the shaders, program
+ * and buffer and losing the context. The GPU process held the same either way. So
+ * the teardown below is correct hygiene — it returns the objects deterministically
+ * instead of at the collector's convenience — but it is not where a few dozen
+ * megabytes were going, and the GPU process in Task Manager is a fixed baseline
+ * Chromium cost rather than something this shader allocated.
+ */
+const IDLE_FRAME_MS = 83; // 12fps, for the ambient shimmer
+const ACTIVE_FRAME_MS = 16; // 60fps, only while the water level is moving
+/** How long after a change the level keeps animating smoothly. */
+const SETTLE_MS = 1200;
+const RENDER_SIZE = 128;
+
 function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader {
   const shader = gl.createShader(type);
   if (!shader) throw new Error('Failed to create shader');
@@ -102,23 +138,47 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string): We
 export function FocusWaterShader({ progressPct }: { progressPct: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fillRef = useRef(progressPct);
+  /** The level the last frame drew, so a change is what asks for the faster rate. */
+  const drawnFillRef = useRef(-1);
+  const untilSettledRef = useRef(0);
 
-  // Keep the latest fill value accessible inside the render loop without re-init
   useEffect(() => {
     fillRef.current = Math.min(100, Math.max(0, progressPct)) / 100;
+    // Only a real change earns the expensive frames. The eased drain updates every
+    // frame, so this is what makes it smooth, and the ambient shimmer never sets it.
+    if (Math.abs(fillRef.current - drawnFillRef.current) > 0.0004) {
+      untilSettledRef.current = performance.now() + SETTLE_MS;
+    }
   }, [progressPct]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+
+    /**
+     * Motion is opt-out rather than opt-in.
+     *
+     * Someone who has asked the operating system for less motion gets a still
+     * frame — one draw, then nothing — rather than an animation they did not ask
+     * for and cannot easily refuse.
+     */
+    const prefersStill = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
     const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: false });
     if (!gl) return;
 
-    try {
-      const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
-      const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
+    let program: WebGLProgram | null = null;
+    let vs: WebGLShader | null = null;
+    let fs: WebGLShader | null = null;
+    let buffer: WebGLBuffer | null = null;
+    let rafId = 0;
+    let running = true;
 
-      const program = gl.createProgram();
+    try {
+      vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
+      fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
+
+      program = gl.createProgram();
       if (!program) return;
       gl.attachShader(program, vs);
       gl.attachShader(program, fs);
@@ -129,9 +189,8 @@ export function FocusWaterShader({ progressPct }: { progressPct: number }) {
       }
       gl.useProgram(program);
 
-      // Fullscreen quad
-      const positionBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+      buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(
         gl.ARRAY_BUFFER,
         new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
@@ -150,22 +209,77 @@ export function FocusWaterShader({ progressPct }: { progressPct: number }) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-      let rafId = 0;
       const startTime = performance.now();
+      let lastDrawn = 0;
 
-      const render = () => {
-        const time = (performance.now() - startTime) / 1000;
-        gl.uniform1f(uTime, time);
+      /**
+       * Whether this canvas is actually visible.
+       *
+       * An observer rather than a prop, so it costs nothing to ask and does not
+       * re-render anything when the answer changes.
+       */
+      const onScreenRef = { current: true };
+      const observer =
+        typeof IntersectionObserver !== 'undefined'
+          ? new IntersectionObserver((entries) => {
+              for (const e of entries) onScreenRef.current = e.isIntersecting;
+            })
+          : null;
+      observer?.observe(canvas);
+
+      const drawFrame = (now: number) => {
+        if (!running) return;
+        rafId = requestAnimationFrame(drawFrame);
+
+        /**
+         * Stop drawing entirely when nobody can see it.
+         *
+         * The window being hidden, minimised or scrolled away is the most common
+         * state for something like this, and a hidden animation that keeps
+         * submitting frames is the clearest waste there is. The loop stays
+         * scheduled — that costs nothing measurable — but no draw is issued, so no
+         * work reaches the GPU.
+         */
+        if (document.visibilityState === 'hidden' || !onScreenRef.current) return;
+
+        const budget = now < untilSettledRef.current ? ACTIVE_FRAME_MS : IDLE_FRAME_MS;
+        if (now - lastDrawn < budget) return;
+        lastDrawn = now;
+
+        gl.uniform1f(uTime, (now - startTime) / 1000);
         gl.uniform2f(uResolution, canvas.width, canvas.height);
         gl.uniform1f(uFill, fillRef.current);
+        drawnFillRef.current = fillRef.current;
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
-        rafId = requestAnimationFrame(render);
-      };
-      rafId = requestAnimationFrame(render);
 
-      return () => cancelAnimationFrame(rafId);
+        // Reduced motion: one frame is the whole animation.
+        if (prefersStill) running = false;
+      };
+
+      rafId = requestAnimationFrame(drawFrame);
+
+      return () => {
+        running = false;
+        cancelAnimationFrame(rafId);
+        observer?.disconnect();
+
+        /**
+         * Hand everything back, now rather than at the next collection.
+         *
+         * Cancelling the animation leaves two compiled shaders, a linked program
+         * and a buffer alive. Returning them deliberately is correct, and it is
+         * what this component does — but it is worth being honest that measuring it
+         * found no difference in the GPU process's memory, so this is tidiness
+         * rather than a saving.
+         */
+        if (buffer) gl.deleteBuffer(buffer);
+        if (program) gl.deleteProgram(program);
+        if (vs) gl.deleteShader(vs);
+        if (fs) gl.deleteShader(fs);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      };
     } catch (err) {
       console.error('WebGL init failed:', err);
     }
@@ -174,8 +288,11 @@ export function FocusWaterShader({ progressPct }: { progressPct: number }) {
   return (
     <canvas
       ref={canvasRef}
-      width={256}
-      height={256}
+      width={RENDER_SIZE}
+      height={RENDER_SIZE}
+      // The canvas is smaller than it is drawn, and the browser scales it smoothly.
+      // A soft gradient with slow noise underneath does not survive the resolution,
+      // so this is a quarter of the pixels for no visible change.
       className="w-64 h-64 rounded-full border-[6px] border-slate-800 shadow-[0_0_40px_rgba(0,180,255,0.4)] bg-slate-900/40"
     />
   );
