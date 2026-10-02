@@ -35,7 +35,7 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { applyBoosterChangeWithStudy } from './lib/boosterStudy';
 import type { BoosterAction } from './stores/boosterStore';
 import { InAppToastHost, showInAppToast } from './components/common/InAppToast';
-import { FocusWaterShader } from './components/common/FocusWaterShader';
+import { WaterFill } from './components/common/WaterFill';
 import { AnalyticsModal } from './components/common/AnalyticsModal';
 import { useScheduleFeed } from './lib/useSchedule';
 import { useEngineAutostart } from './lib/useEngineAutostart';
@@ -482,9 +482,10 @@ function App() {
                 its left edge is tangent to the circle, so the trio reads as one arc. */}
             <div className="relative w-full max-w-[480px] mx-auto h-64 flex justify-center">
               <div className="relative w-64 h-64 mr-32">
-                {/* WebGL fluid — fills the wrapper exactly */}
+                {/* The water. Plain CSS, animated only through transforms, so the
+                    compositor does the work and the main thread never does. */}
                 <div className="absolute inset-0 z-0">
-                  <FocusWaterShader progressPct={displayedProgress} />
+                  <WaterFill progressPct={displayedProgress} />
                 </div>
 
                 {/* Drain flash when an hour completes */}
