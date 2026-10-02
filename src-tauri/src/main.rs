@@ -440,6 +440,34 @@ fn engine_bundle_path(app: tauri::AppHandle) -> Result<String, String> {
     ))
 }
 
+/// A shared client for talking to the reading engine, with a timeout.
+///
+/// **The timeout is the whole point of this function.** Without one, `engine_alive`
+/// blocks for as long as the operating system takes to give up on a dead local
+/// port — measured at well over a minute — and `engine_alive` is the very first
+/// thing the app does when it launches, before it will start the engine. So after a
+/// session that ended with the engine killed rather than closed, the app would sit
+/// there for two minutes deciding whether the engine was running, and the Settings
+/// panel would say "starting" the whole time without ever having tried.
+///
+/// It is also intermittent, which is what makes it maddening: it depends on
+/// whether the last engine exited cleanly, not on anything the student did.
+///
+/// One client rather than one per call, because building one is not free and these
+/// are called on a poll.
+fn engine_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            // Long enough for a normal request against a local process, far short
+            // of anything a student would sit and wait through.
+            .timeout(std::time::Duration::from_secs(8))
+            .connect_timeout(std::time::Duration::from_secs(2))
+            .build()
+            .unwrap_or_default()
+    })
+}
+
 /// Talk to the reading engine from Rust.
 ///
 /// The engine stays a separate process on its own port. Forwarding through a
@@ -465,7 +493,7 @@ async fn engine_request(
         return Err(format!("Refusing to proxy '{path}': only /api/* routes are allowed."));
     }
 
-    let client = reqwest::Client::new();
+    let client = engine_client();
     let url = format!("http://127.0.0.1:{}/{}", state.0, route);
     let m = reqwest::Method::from_bytes(method.to_uppercase().as_bytes())
         .map_err(|e| format!("Bad method: {e}"))?;
@@ -491,9 +519,15 @@ async fn engine_request(
 
 /// Whether anything is listening for the engine, so the UI can say so plainly
 /// instead of every panel failing with a connection error.
+///
+/// **This is the first thing the app does on launch**, before it will start the
+/// engine, so a hang here is a hang on everything. It shares the client that has a
+/// two-second connect timeout — see `engine_client`. Without that, a dead port left
+/// half-open by a killed engine kept this call blocked for over a minute, and the
+/// Settings panel said "starting" the whole time without ever having tried.
 #[tauri::command]
 async fn engine_alive(state: tauri::State<'_, EnginePort>) -> Result<bool, String> {
-    Ok(reqwest::Client::new()
+    Ok(engine_client()
         .get(format!("http://127.0.0.1:{}/api/health", state.0))
         .send()
         .await

@@ -41,11 +41,48 @@ const RIM = 6;
 const RIM_PX = `${RIM}px`;
 
 /**
- * Two whole sine periods across the viewBox, so the start and end of the path are
- * the same height and translating by exactly half the width loops without a seam.
+ * The wave path, built rather than patched.
+ *
+ * It used to be a constant with the amplitude substituted into the first curve
+ * segment only, by a regular expression that matched once. That left the wave
+ * lopsided — the near half deep and the far half shallow — which is the version
+ * that stopped reading as water.
+ *
+ * Built from the amplitude instead: four whole periods across the viewBox, so the
+ * start and end are the same height and translating by half the width loops with
+ * no seam.
  */
-const WAVE_PATH =
-  'M0,14 C120,4 240,24 360,14 C480,4 600,24 720,14 C840,4 960,24 1080,14 C1200,4 1320,24 1440,14 L1440,32 L0,32 Z';
+/** The waterline sits in the middle of the strip, so the wave straddles it. */
+const WAVE_MID = 12;
+const WAVE_HEIGHT = 26;
+/** How tall the strip is on screen. Roughly three quarters of the viewBox height. */
+const WAVE_BOX = 20;
+/**
+ * Two curves per period, four periods across the viewBox, so the path starts and
+ * ends at the same height and translating by half the width loops seamlessly.
+ *
+ * At module scope rather than inside `wavePath`, because the `viewBox` needs the
+ * same numbers — and when they were local, the viewBox referenced constants that
+ * did not exist there and the whole component threw.
+ */
+const SEGMENTS = 8;
+const SPAN = 288;
+
+function wavePath(amplitude: number): string {
+  const d: string[] = [`M0,${WAVE_MID}`];
+  for (let i = 0; i < SEGMENTS; i++) {
+    const x0 = i * SPAN;
+    // Alternate the control points, so the crests and troughs line up into
+    // whole periods rather than drifting out of shape a quarter at a time.
+    const up = i % 2 === 0 ? -amplitude : amplitude;
+    const down = i % 2 === 0 ? amplitude : -amplitude;
+    d.push(
+      `C${x0 + 72},${WAVE_MID + up} ${x0 + 216},${WAVE_MID + down} ${x0 + SPAN},${WAVE_MID}`
+    );
+  }
+  d.push(`L${SEGMENTS * SPAN},${WAVE_HEIGHT} L0,${WAVE_HEIGHT} Z`);
+  return d.join(' ');
+}
 
 interface WaveLayerProps {
   /** Slower and deeper behind, quicker and shallower in front — the parallax is
@@ -54,28 +91,27 @@ interface WaveLayerProps {
   reverse?: boolean;
   fill: string;
   opacity: number;
-  /** Slightly different geometry, so the two never line up into a visible beat. */
+  /** How far the crests rise above the waterline, in viewBox units. */
   amplitude: number;
 }
 
 function WaveLayer({ duration, reverse, fill, opacity, amplitude }: WaveLayerProps) {
-  const path = WAVE_PATH.replace(
-    /C120,4 240,24/g,
-    `C120,${14 - amplitude} 240,${14 + amplitude}`
-  );
   return (
     <div
       className="absolute left-0 w-[200%] will-change-transform"
-      style={{ bottom: '100%', animation: `water-travel ${duration}s linear infinite${reverse ? ' reverse' : ''}` }}
+      style={{
+        bottom: '100%',
+        animation: `water-travel ${duration}s linear infinite${reverse ? ' reverse' : ''}`,
+      }}
     >
       <svg
-        viewBox="0 0 1440 32"
+        viewBox={`0 0 ${SEGMENTS * SPAN} ${WAVE_HEIGHT}`}
         preserveAspectRatio="none"
-        className="block h-5 w-full"
-        style={{ marginBottom: '-1px' }}
+        className="block w-full"
+        style={{ height: WAVE_BOX, marginBottom: '-1px' }}
         aria-hidden="true"
       >
-        <path d={path} fill={fill} fillOpacity={opacity} />
+        <path d={wavePath(amplitude)} fill={fill} fillOpacity={opacity} />
       </svg>
     </div>
   );
@@ -119,13 +155,22 @@ export function WaterFill({ progressPct, className }: { progressPct: number; cla
         DOM. Not having the water reach the rim at all removes the question.
       */}
       <div
-        className="absolute overflow-hidden"
+        className="absolute"
         style={{
           inset: RIM_PX,
           transform: `translateY(${(100 - level).toFixed(3)}%)`,
           transition: 'transform 420ms cubic-bezier(0.4, 0, 0.2, 1)',
           // Below the rim explicitly. `z-index` is what settles an ordering
           // between a promoted layer and a plain element; DOM order alone does not.
+          //
+          // **No `overflow: hidden` here.** The wave layers sit at `bottom: 100%`,
+          // which is above this box, so clipping this element clips the water's
+          // surface away entirely — it appears as a sliver against the rim and a
+          // surface that does not move. That was my own regression, added to stop
+          // the shimmer escaping, and it broke the one thing the waves are for.
+          //
+          // The tube clips everything, including the shimmer: it is inset by the rim
+          // and `overflow-hidden`, which is what that inset was for.
           zIndex: 0,
         }}
       >
@@ -149,8 +194,8 @@ export function WaterFill({ progressPct, className }: { progressPct: number; cla
 
         {hasSurface && (
           <>
-            <WaveLayer duration={9} amplitude={7} fill="#1a9fc4" opacity={0.55} />
-            <WaveLayer duration={6} reverse amplitude={5} fill="#7df0ff" opacity={0.85} />
+            <WaveLayer duration={9} amplitude={10} fill="#1a9fc4" opacity={0.55} />
+            <WaveLayer duration={6} reverse amplitude={8} fill="#7df0ff" opacity={0.85} />
           </>
         )}
 

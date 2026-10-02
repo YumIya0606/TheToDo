@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Square, CheckCircle2, Clock } from 'lucide-react';
 import { engine, engineAlive, type ReadingWindow } from '@/lib/engine';
+import { useEngineBoot, useEngineRetry } from '@/lib/useEngineAutostart';
 import { notify } from '@/lib/notify';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -61,6 +63,36 @@ export function EngineStatus({
   const [window_, setWindow] = useState<ReadingWindow | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
+
+  /**
+   * What the engine is doing about starting, and the button to try again.
+   *
+   * `App` owns starting it, because it is the only component mounted on every
+   * screen; this panel owns showing what happened. Sharing one module-level state
+   * beats drilling it through ChannelsPanel and Settings separately, and beats the
+   * panel claiming the engine is "starting" when the app already tried and failed.
+   */
+  const boot = useEngineBoot();
+  const retry = useEngineRetry();
+  const attempted = boot.state !== 'idle' && boot.state !== 'starting';
+  const failedReason = boot.state === 'failed' ? boot.reason : null;
+
+  /**
+   * Keep asking after a failed start.
+   *
+   * A student who fixes the obvious thing — starts Node, frees a port — should not
+   * have to restart the app. Slow, and only while it has failed, so a launch that is
+   * genuinely in progress is never interrupted.
+   */
+  useEffect(() => {
+    if (boot.state !== 'failed') return;
+    const id = window.setInterval(() => {
+      void engineAlive().then((alive) => {
+        if (alive) retry();
+      });
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [boot.state, retry]);
 
   /** The last state that was "running", so the end of a run can be noticed once. */
   const wasRunning = useRef(false);
@@ -132,9 +164,43 @@ export function EngineStatus({
   };
 
   if (up === false) {
+    /**
+     * Three honest states, not one.
+     *
+     * "The reading engine is starting" was shown whether the engine was genuinely
+     * booting, or the app had already tried and failed, or it was never even
+     * attempted — all three looked identical, and it stayed on screen forever in the
+     * last two cases. Someone watching it had no way to tell a slow start from a
+     * failed one, which is the one thing this panel exists to say.
+     */
+    if (attempted && failedReason) {
+      return (
+        <div className="rounded-xl border border-rose-500/25 bg-rose-500/[0.05] p-4 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-4 w-4 text-rose-300 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-rose-100">
+                The reading engine could not be started
+              </p>
+              <p className="text-[11.5px] text-rose-200/70 mt-1 leading-relaxed break-words">
+                {failedReason}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={retry}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-100
+                       text-xs font-medium border border-rose-500/30 hover:bg-rose-500/25 transition-colors"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Try again
+          </button>
+        </div>
+      );
+    }
+
     return (
       <div className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.05] px-3 py-2.5 text-[11.5px] text-amber-200/85">
-        <Clock className="h-3.5 w-3.5 shrink-0" />
+        <Clock className="h-3.5 w-3.5 shrink-0 animate-pulse" />
         The reading engine is starting. This fills in as soon as it answers.
       </div>
     );

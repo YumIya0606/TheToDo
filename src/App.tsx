@@ -497,12 +497,25 @@ function App() {
 
                 {/* Centered stopwatch */}
                 <div className="absolute inset-0 z-10 flex items-center justify-center flex-col pointer-events-none">
-                  <span className="text-5xl font-light text-white tabular-nums tracking-tighter drop-shadow-2xl">
-                    {hasSelection ? timeDisplay : '00:00:00'}
+                {/* The reading has to work against two very different backgrounds:
+                    near-black when the tube is empty, and bright cyan when the water
+                    is high. Plain white disappears into the second — which is exactly
+                    when you most want to read it, because that is when there is most
+                    to read. A dark halo behind the glyphs holds on both. */}
+                <span
+                  className="text-5xl font-light text-white tabular-nums tracking-tighter"
+                  style={{ textShadow: '0 2px 18px rgba(2,10,26,0.95), 0 0 4px rgba(2,10,26,0.9)' }}
+                >
+                  {hasSelection ? timeDisplay : '00:00:00'}
+                </span>
+                {isRunning && hasSelection && (
+                  <span
+                    className="text-[9px] text-slate-200 tracking-[0.3em] uppercase mt-1 animate-pulse"
+                    style={{ textShadow: '0 1px 10px rgba(2,10,26,0.95)' }}
+                  >
+                    recording
                   </span>
-                  {isRunning && hasSelection && (
-                    <span className="text-[9px] text-slate-300 tracking-[0.3em] uppercase mt-1 animate-pulse">recording</span>
-                  )}
+                )}
                 </div>
 
                 {/* Right-arc buttons: each tab's left edge traces the circle's own

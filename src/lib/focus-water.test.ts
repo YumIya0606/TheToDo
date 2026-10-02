@@ -113,14 +113,42 @@ describe('the water is drawn, not simulated', () => {
    * wrong and the surface jumps once per cycle, which is the most commonly
    * reported flaw in hand-rolled waves.
    */
-  it('loops without a seam: two whole periods, translated by half the width', () => {
-    const path = water.match(/M0,14[\s\S]*?Z/)?.[0] ?? '';
-    expect(path).toBeTruthy();
-    // An even number of curve segments, so it closes at its starting height.
-    expect((path.match(/C/g) ?? []).length % 2).toBe(0);
-    expect(water).toMatch(/viewBox="0 0 1440 32"/);
+  it('loops without a seam: an even number of curves, translated by half the width', () => {
+    // The path is built in a loop rather than written out, so what can be checked
+    // is that the loop closes on its own starting height: an even number of
+    // curves means the last one lands back on the waterline.
+    expect(water).toMatch(/const SEGMENTS = \d+;/);
+    const seg = Number(water.match(/const SEGMENTS = (\d+);/)?.[1] ?? 0);
+    // Eight curves is four whole periods across the viewBox.
+    expect(seg % 2).toBe(0);
+    expect(seg).toBeGreaterThanOrEqual(8);
+    // The path is closed with a flat bottom, or the fill has no floor.
+    expect(water).toMatch(/SEGMENTS \* SPAN\},\$\{WAVE_HEIGHT\} L0,\$\{WAVE_HEIGHT\} Z/);
+    // And the viewBox spans exactly what the path draws, so the wave is not
+    // squashed horizontally into a different shape than it was designed as.
+    expect(water).toContain('viewBox={`0 0 ${SEGMENTS * SPAN} ${WAVE_HEIGHT}`}');
+    // Half the layer's width, and the layer is twice the tube's width.
     expect(water).toMatch(/w-\[200%\]/);
     expect(water).toMatch(/translate3d\(-50%, 0, 0\)/);
+  });
+
+  /**
+   * The wave has to be deep enough to read as a wave.
+   *
+   * At an amplitude of 5 in a 26-unit box rendered 20px tall, the crests moved
+   * about four pixels — which looks like a straight line that happens to be
+   * very slightly bent, and nobody would call that water.
+   */
+  it('has a wave deep enough to read as one', () => {
+    const amplitudes = [...water.matchAll(/amplitude=\{(\d+)\}/g)].map((m) => Number(m[1]));
+    expect(amplitudes.length).toBeGreaterThanOrEqual(2);
+    // Comfortably inside the box, so a crest cannot clip against its own top.
+    for (const a of amplitudes) {
+      expect(a).toBeGreaterThanOrEqual(8);
+      expect(a).toBeLessThanOrEqual(12);
+    }
+    // And the two differ, or the parallax reads as one flat shape.
+    expect(new Set(amplitudes).size).toBeGreaterThan(1);
   });
 
   /**
@@ -169,6 +197,29 @@ describe('the water is drawn, not simulated', () => {
     // border with a width and no style draws nothing at all.
     expect(water).toMatch(/borderStyle: 'solid'/);
     expect(water).toMatch(/borderWidth: RIM_PX/);
+  });
+
+  /**
+   * The water must not clip its own surface.
+   *
+   * This was my own regression and it broke both things at once. The wave layers
+   * sit at `bottom: 100%`, which is *above* the water's box, so an
+   * `overflow: hidden` on the water clips the surface away entirely. What is left
+   * is a sliver against the rim and a wave that does not move — which reads as
+   * "the water escapes the circle" and "the waves are not waving", when it is one
+   * line of CSS doing exactly the wrong thing.
+   *
+   * The tube is what clips everything. The water is inset by the rim's width
+   * precisely so that, when nothing clips it, it cannot reach the rim either.
+   */
+  it('does not clip the surface it draws above the waterline', () => {
+    const container = water.match(/className="absolute([^"]*)"/);
+    expect(container, 'the water container is missing').toBeTruthy();
+    expect(container![1]).not.toMatch(/overflow/);
+    // And the surface really is drawn outside the water's box.
+    expect(water).toMatch(/bottom: '100%'/);
+    // With the tube clipping, so nothing escapes in the other direction.
+    expect(water).toMatch(/'relative h-full w-full overflow-hidden rounded-full'/);
   });
 
 /**
