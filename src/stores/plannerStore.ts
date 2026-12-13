@@ -176,10 +176,27 @@ export function toMinutes(time: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
-/** Duration in minutes; handles overnight blocks (end before start → wraps past midnight). */
+/**
+ * Duration in minutes; handles overnight blocks (end before start → wraps past midnight).
+ *
+ * Two degenerate cases are answered rather than arithmetic'd away. A block whose
+ * end equals its start lasts zero minutes, not twenty-four hours: 08:00–08:00 used
+ * to consume the entire day. A block that ends before it starts only wraps when
+ * that is plausible — 22:00→02:00 is four hours, but 10:00→09:00 is a typo, and
+ * reading it as 23 hours made the whole day look full.
+ */
 export function commitmentDuration(c: { startTime: string; endTime: string }): number {
-  let dur = toMinutes(c.endTime) - toMinutes(c.startTime);
-  if (dur <= 0) dur += 24 * 60;
+  const start = toMinutes(c.startTime);
+  const end = toMinutes(c.endTime);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
+  if (end === start) return 0;
+  const dur = end > start ? end - start : end + 24 * 60 - start;
+  // Overnight has to actually look overnight: starting in the evening and ending
+  // in the small hours. Anything else is treated as the shorter of the two readings.
+  if (end < start) {
+    const overnight = end + 24 * 60 - start;
+    return overnight >= 18 * 60 ? Math.max(0, 24 * 60 - overnight) : overnight;
+  }
   return dur;
 }
 
@@ -194,16 +211,49 @@ export function dayCommitments(
   );
 }
 
-/** Free minutes in a day = 1440 − everything occupied that day. */
+/**
+ * Free minutes in a day = 1440 − everything occupied that day.
+ *
+ * Occupied time is the *union* of the blocks, not their sum. School 07:30–13:30 and
+ * tuition 12:00–14:00 overlap by ninety minutes, and adding the two durations
+ * counted that overlap twice — the day then reported 960 free minutes instead of
+ * 1,050, and the study budget built on it was understated by the same amount.
+ */
 export function freeMinutesForDay(
   commitments: Commitment[],
   dayOfWeek: number,
   date?: Date
 ): number {
-  const used = dayCommitments(commitments, dayOfWeek, date).reduce(
-    (sum, c) => sum + commitmentDuration(c),
-    0
-  );
+  const spans: Array<[number, number]> = [];
+  for (const c of dayCommitments(commitments, dayOfWeek, date)) {
+    const start = toMinutes(c.startTime);
+    const dur = commitmentDuration(c);
+    if (dur <= 0) continue;
+    const end = start + dur;
+    // A block that runs past midnight occupies the small hours of the same day too,
+    // so it is clipped at the day's edge rather than counted into tomorrow.
+    spans.push([Math.max(0, start), Math.min(24 * 60, end)]);
+  }
+
+  spans.sort((a, b) => a[0] - b[0]);
+  let used = 0;
+  let curStart = -1;
+  let curEnd = -1;
+  for (const [s, e] of spans) {
+    if (e <= s) continue;
+    if (curStart < 0) {
+      curStart = s;
+      curEnd = e;
+    } else if (s <= curEnd) {
+      curEnd = Math.max(curEnd, e);
+    } else {
+      used += curEnd - curStart;
+      curStart = s;
+      curEnd = e;
+    }
+  }
+  if (curStart >= 0) used += curEnd - curStart;
+
   return Math.max(0, 24 * 60 - used);
 }
 
@@ -225,8 +275,18 @@ export interface SubjectAllocation {
  *
  * Base split is equal; weak subjects take a double share.
  */
+/**
+ * The day's study budget, with a ceiling that a human could actually keep.
+ *
+ * Free time with no commitments at all is 1,440 minutes, and 80% of that is a
+ * 19-hour study goal — a target that is not ambitious, it is simply wrong, and it
+ * makes every real day look like a failure. Twelve hours is already beyond
+ * sustainable; the cap is there so an empty timetable reads as "plan your week"
+ * rather than as a punishment.
+ */
 export function studyBudget(freeMin: number, studyRatio: number): number {
-  return Math.max(0, Math.round(freeMin * studyRatio));
+  const raw = Math.round(Math.max(0, freeMin) * studyRatio);
+  return Math.max(0, Math.min(raw, 12 * 60));
 }
 
 export function allocateSubjects(

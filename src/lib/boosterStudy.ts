@@ -38,7 +38,14 @@ export function applyBoosterChangeWithStudy(a: BoosterAction) {
   applyBoosterChange(a);
   const after = selectSeries(useBoosterStore.getState(), a.series);
   const delta = watchedMinutes(after) - watchedMinutes(before);
-  if (delta !== 0) {
+  if (delta > 0) {
     useFocusStore.getState().addManualTime(PHYSICS_SUBJECT, delta * 60, getTodayKey());
+  } else if (delta < 0) {
+    // Unticking an episode has to take its minutes back out. This used to pass a
+    // negative number to `addManualTime`, which clamps at zero — so unticking added
+    // nothing, and ticking again added the full length a second time. Tick, untick,
+    // tick on one 60-minute episode left 120 phantom minutes on today's physics
+    // total, and Focus Mode read them as progress.
+    useFocusStore.getState().subtractTime(PHYSICS_SUBJECT, -delta * 60, getTodayKey());
   }
 }

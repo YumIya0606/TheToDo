@@ -187,11 +187,21 @@ describe('the app does not poll the reading engine', () => {
    * minute for no reason. The session clock only needs to move when a session is
    * actually running, so it is guarded — and that guard is what this pins.
    */
-  it('the one-second tick is gated on a running session', () => {
-    const at = app.indexOf('setInterval(() => tick(), 1000)');
-    expect(at).toBeGreaterThan(-1);
-    const before = app.slice(Math.max(0, at - 400), at);
+  it('the session tick is gated on a running session', () => {
+    // Pinned as a shape, not as a number. The interval was 1000 ms and is now 500
+    // so the readout from the wall clock does not stutter — and an assertion on the
+    // literal stopped the code improving while saying nothing about the property it
+    // exists to protect, which is that a state-touching interval only runs while a
+    // session is running.
+    const match = app.match(/setInterval\(\(\) => tick\(\), (\d+)\)/);
+    expect(match).not.toBeNull();
+    const at = app.indexOf(match![0]);
+    const before = app.slice(Math.max(0, at - 500), at);
     expect(before).toMatch(/if \(!isRunning\) return;/);
+    // Anything faster than a few times a second is waste; anything slower would
+    // make the stopwatch visibly lag.
+    expect(Number(match![1])).toBeGreaterThanOrEqual(250);
+    expect(Number(match![1])).toBeLessThanOrEqual(1000);
   });
 
   /** The due-task check is once a minute, which is fine; more than that is not. */

@@ -12,6 +12,20 @@ interface FocusState {
   currentSessionSeconds: number;
 
   /**
+   * When the current running stretch began, in epoch milliseconds.
+   *
+   * The stopwatch used to advance one second per `setInterval` callback, so a
+   * suspended WebView, a sleeping laptop or a throttled background tab threw away
+   * every second it did not see. The display is now computed from the clock, and a
+   * dropped tick costs nothing.
+   */
+  sessionStartedAt: number | null;
+  /** Seconds already banked into this session by earlier running stretches. */
+  accumulatedSeconds: number;
+  /** The day the session began, so a session spanning midnight can be split. */
+  sessionDayKey: string | null;
+
+  /**
    * Date → Subject → total seconds studied that day.
    *
    * One canonical date format, produced only by `dayKey()`. Anything written by
@@ -46,8 +60,18 @@ interface FocusState {
   toggleFocusMode: () => void;
   startTimer: () => void;
   pauseTimer: () => void;
-  /** Abandon the current un-saved session (does NOT wipe DB stats) */
+  /** End the session, saving what was actually studied. */
   resetTimer: () => void;
+  /**
+   * Write the current session into the day's totals and zero the stopwatch.
+   *
+   * The one place study time enters the history from the timer. It was never
+   * called by anything except a subject switch, so closing the window — or
+   * pressing Reset, which simply zeroed the number — destroyed the session.
+   */
+  commitSession: () => number;
+  /** Reduce a subject's total for a day, for undoing logged watch time. */
+  subtractTime: (subject: string, seconds: number, date: string) => void;
   setActiveTask: (taskId: string | null) => void;
   /** Switch subject — commits the current session to previously selected subject first */
   setSubject: (subject: string | null) => void;
@@ -103,20 +127,93 @@ export const useFocusStore = create<FocusState>()(
       activeTaskId: null,
       selectedSubject: null,
       currentSessionSeconds: 0,
+      sessionStartedAt: null,
+      accumulatedSeconds: 0,
+      sessionDayKey: null,
       studyAnalytics: {},
       dailyGoalMinutes: DEFAULT_GOAL_MINUTES,
       derivedGoalMinutes: 0,
       goalOverrides: {},
 
       toggleFocusMode: () =>
-        set((state) => ({ isActive: !state.isActive, isRunning: false })),
+        set((state) => {
+          // Leaving Focus Mode stops the clock but keeps the session; the student
+          // can come back to it. Nothing is lost either way now that the session is
+          // persisted.
+          if (state.isActive) return { isActive: false, isRunning: false, sessionStartedAt: null };
+          return { isActive: true, isRunning: false, sessionStartedAt: null };
+        }),
 
-      startTimer: () => set({ isRunning: true }),
+      startTimer: () =>
+        set((state) => ({
+          isRunning: true,
+          // A fresh start banks whatever was already on the clock.
+          accumulatedSeconds: state.currentSessionSeconds,
+          sessionStartedAt: Date.now(),
+          sessionDayKey: state.sessionDayKey ?? todayKey(),
+        })),
 
-      pauseTimer: () => set({ isRunning: false }),
+      pauseTimer: () =>
+        set((state) => ({
+          isRunning: false,
+          sessionStartedAt: null,
+          accumulatedSeconds: state.currentSessionSeconds,
+        })),
 
-      resetTimer: () =>
-        set({ currentSessionSeconds: 0, isRunning: false }),
+      commitSession: () => {
+        const state = get();
+        const subject = state.selectedSubject;
+        const seconds = Math.floor(state.currentSessionSeconds);
+        if (!subject || seconds <= 0) {
+          set({ currentSessionSeconds: 0, accumulatedSeconds: 0, sessionStartedAt: null, sessionDayKey: null });
+          return 0;
+        }
+
+        /**
+         * Split at midnight.
+         *
+         * A session that ran from 23:20 to 00:10 used to be credited wholly to
+         * whichever day it was committed on, so one evening of study silently
+         * became one morning of study. The share before midnight belongs to the
+         * day the session started.
+         */
+        const today = todayKey();
+        const started = state.sessionDayKey ?? today;
+        const analytics = { ...state.studyAnalytics };
+        const write = (key: string, secs: number) => {
+          if (secs <= 0 || !isDayKey(key)) return;
+          const day = analytics[key] ?? {};
+          analytics[key] = { ...day, [subject]: (day[subject] || 0) + secs };
+        };
+
+        if (started !== today) {
+          const midnight = new Date();
+          midnight.setHours(0, 0, 0, 0);
+          const sinceMidnight = Math.round((Date.now() - midnight.getTime()) / 1000);
+          const todayPart = Math.max(0, Math.min(seconds, sinceMidnight));
+          write(started, seconds - todayPart);
+          write(today, todayPart);
+        } else {
+          write(today, seconds);
+        }
+
+        set({
+          studyAnalytics: analytics,
+          currentSessionSeconds: 0,
+          accumulatedSeconds: 0,
+          sessionStartedAt: null,
+          sessionDayKey: null,
+          isRunning: false,
+        });
+        return seconds;
+      },
+
+      // Ending a session saves it. The control used to zero the clock outright,
+      // which threw the hour away with no confirmation and no way back.
+      resetTimer: () => {
+        get().commitSession();
+        set({ isRunning: false, sessionStartedAt: null });
+      },
 
       setActiveTask: (taskId) => set({ activeTaskId: taskId }),
 
@@ -129,27 +226,43 @@ export const useFocusStore = create<FocusState>()(
         // Switching to a different subject while a session exists:
         // commit the session to the previous subject, then start fresh.
         if (prev && session > 0 && prev !== subject) {
-          set((s) => ({
-            selectedSubject: subject,
-            currentSessionSeconds: 0,
-            isRunning: false,
-            studyAnalytics: {
-              ...s.studyAnalytics,
-              [date]: {
-                ...(s.studyAnalytics[date] || {}),
-                [prev]: (s.studyAnalytics[date]?.[prev] || 0) + session,
-              },
-            },
-          }));
+          // Commit through the one path that knows how to split across midnight.
+          get().commitSession();
+          // Time studied with nothing selected is not lost either: it stays on the
+          // clock and follows the previous subject rather than being charged to
+          // whichever subject is picked next.
+          set({ selectedSubject: subject, isRunning: false, sessionStartedAt: null });
         } else {
           set({ selectedSubject: subject });
         }
+        void date;
       },
 
       tick: () =>
         set((state) => {
           if (!state.isRunning) return state;
-          return { currentSessionSeconds: state.currentSessionSeconds + 1 };
+          // Wall clock, not callbacks. A dropped interval (a suspended webview, a
+          // sleeping laptop) is then a pause in updates rather than a pause in the
+          // record of what was studied.
+          const started = state.sessionStartedAt ?? Date.now();
+          const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
+          const next = state.accumulatedSeconds + elapsed;
+          if (next === state.currentSessionSeconds) return state;
+          return { currentSessionSeconds: next };
+        }),
+
+      subtractTime: (subject, seconds, date) =>
+        set((state) => {
+          const key = isDayKey(date) ? date : todayKey();
+          const day = { ...(state.studyAnalytics[key] ?? {}) };
+          if (!(subject in day)) return state;
+          const next = Math.max(0, Math.floor((day[subject] ?? 0) - Math.abs(seconds)));
+          if (next === 0) delete day[subject];
+          else day[subject] = next;
+          const analytics = { ...state.studyAnalytics };
+          if (Object.keys(day).length === 0) delete analytics[key];
+          else analytics[key] = day;
+          return { studyAnalytics: analytics };
         }),
 
       // A malformed or missing date is ignored rather than guessed at. Writing
@@ -199,12 +312,20 @@ export const useFocusStore = create<FocusState>()(
         set({ derivedGoalMinutes: value });
       },
 
+      /**
+       * A goal the student typed, for the day they typed it on.
+       *
+       * This used to write `dailyGoalMinutes`, which `goalFor` only reads when the
+       * planner has derived nothing — and the planner derives a goal on every mount,
+       * so the box saved a number that nothing then honoured. A per-day override is
+       * checked first, which is what a student who typed a number expects.
+       */
       setDailyGoal: (minutes, date) =>
         set((state) => {
           const value = Math.max(15, Math.min(14 * 60, Math.round(minutes)));
-          if (!date || date === todayKey()) return { dailyGoalMinutes: value };
-          const overrides = { ...(state.goalOverrides ?? {}), [date]: value };
-          return { goalOverrides: overrides };
+          const key = date ?? todayKey();
+          if (!isDayKey(key)) return { dailyGoalMinutes: value };
+          return { goalOverrides: { ...(state.goalOverrides ?? {}), [key]: value } };
         }),
 
       clearDailyGoalOverride: (date) =>
@@ -267,14 +388,27 @@ export const useFocusStore = create<FocusState>()(
     }),
     {
       name: 'thetodo-focus-storage',
-      // Persist only analytics + goals + subject preference; timer state is
-      // ephemeral.
+      // The stopwatch is part of the record now.
+      //
+      // Only analytics and goals used to be persisted, so a session lived purely in
+      // memory: close the window, or reload, and two hours of study were gone with
+      // nothing anywhere saying they had existed. `sessionStartedAt` is deliberately
+      // *not* restored as a live start time — time while the app is closed is not
+      // study time — so a reopen resumes from the elapsed figure, paused.
       partialize: (state) => ({
         studyAnalytics: state.studyAnalytics,
         dailyGoalMinutes: state.dailyGoalMinutes,
         goalOverrides: state.goalOverrides,
         selectedSubject: state.selectedSubject,
+        currentSessionSeconds: state.currentSessionSeconds,
+        sessionDayKey: state.sessionDayKey,
       }),
+      onRehydrateStorage: () => (state) => {
+        if (!state) return;
+        state.isRunning = false;
+        state.sessionStartedAt = null;
+        state.accumulatedSeconds = state.currentSessionSeconds;
+      },
       // An older build could write analytics under a date key it did not
       // guarantee, and had no goal at all. Repair once on load so a bad key
       // stops reappearing on every day, keeping every valid total.

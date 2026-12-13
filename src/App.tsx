@@ -23,7 +23,7 @@ import { TagsView } from './components/tags/TagsView';
 import { SettingsView } from './components/settings/SettingsView';
 import { AutomationView } from './components/automation/AutomationView';
 import { useUIStore } from './stores/uiStore';
-import { useFocusStore } from './stores/focusStore';
+import { useFocusStore, dayKey } from './stores/focusStore';
 import { useTaskStore } from './stores/taskStore';
 import { useNoteStore } from './stores/noteStore';
 import { usePlannerStore } from './stores/plannerStore';
@@ -312,10 +312,16 @@ function App() {
     };
   }, [fluidProgressPct, isSilentMode]);
 
-  const todayKeyForDrop = (() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  })();
+  /**
+   * The day the rest of the app means by "today".
+   *
+   * This used to be formatted inline from `new Date()`, while every write went
+   * through `dayKey()` → `appToday()` (which prefers the reading engine's Colombo
+   * date). Two definitions of today is exactly what `lib/today.ts` exists to
+   * prevent: when they disagreed, the tank showed zero for time that had been
+   * recorded correctly.
+   */
+  const todayKeyForDrop = dayKey();
   const todaySubjectSecondsForDrop = selectedSubject
     ? (studyAnalytics[todayKeyForDrop]?.[selectedSubject] ?? 0) + currentSessionSeconds
     : 0;
@@ -415,14 +421,38 @@ function App() {
   // Focus timer ticking — drives countdown and auto-completes sessions
   useEffect(() => {
     if (!isRunning) return;
-    const interval = setInterval(() => tick(), 1000);
+    // Every 500 ms rather than once a second, so the readout from the wall clock
+    // never visibly stutters, and immediately on start so the first second counts.
+    tick();
+    const interval = setInterval(() => tick(), 500);
     return () => clearInterval(interval);
   }, [isRunning, tick]);
 
+  /**
+   * Save the session when the window goes away.
+   *
+   * Closing the app mid-session used to destroy it outright. The store now
+   * persists the stopwatch, and this commits it to the day's history on any
+   * unload or hide, which is the last moment anything can run.
+   */
+  useEffect(() => {
+    const save = () => {
+      const s = useFocusStore.getState();
+      if (s.currentSessionSeconds > 0 && s.selectedSubject) s.commitSession();
+    };
+    window.addEventListener('beforeunload', save);
+    document.addEventListener('visibilitychange', save);
+    return () => {
+      window.removeEventListener('beforeunload', save);
+      document.removeEventListener('visibilitychange', save);
+    };
+  }, []);
+
   const renderView = () => {
     if (isSilentMode) {
-      const now = new Date();
-      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      // Same definition of today as every write. See the note on
+      // `todayKeyForDrop` above.
+      const todayKey = dayKey();
 
       // Total seconds today per subject (DB) + current un-saved session
       const subjectEntries = STUDY_SUBJECTS.map(({ name }) => {
@@ -604,10 +634,11 @@ function App() {
               )}
               <button
                 onClick={resetTimer}
-                title="Abandon current session"
-                className="btn-press px-8 py-3 rounded-full border border-slate-700 hover:border-slate-500 text-slate-400 hover:text-white transition-all"
+                // It saves now, so it must not claim to throw the session away.
+                title="Stop the timer and save this session to today's total"
+                className="btn-press px-8 py-3 rounded-full border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white transition-all"
               >
-                Reset
+                Finish
               </button>
             </div>
 
