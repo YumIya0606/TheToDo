@@ -113,6 +113,9 @@ npm run tauri build                       # installer (cargo is already warm)
 | `node tools/probes/shots.cjs` | a PNG per view plus `_sheet.png`, one contact sheet of everything |
 | `node tools/probes/dom.cjs <view> <sel>` | the actual DOM/geometry of a screen |
 | `node tools/probes/installed.cjs --health` | the *installed* app: nothing overflows its window, plus `--zoom=1.3` and `--shot=<path>` |
+| `npm run check:store` | a re-read can correct a stored message (the is_post flag) |
+| `npm run check:prune` | narrowing the reading window frees readings and keeps the calendar |
+| `npm run check:all` | all of the above, in one go — run this before every commit |
 | `npx vitest run` | pure logic, 116 tests |
 | `npm run check:sync` | the two halves agree, plus performance and data-safety invariants |
 
@@ -192,7 +195,11 @@ a rebuild after a front-end change is about four minutes.
 
 **Visual / measured**
 33. `text-slate-500`/`600` were 3.69:1 and 2.32:1 on navy — the app's secondary
-    text tokens, used on every screen.
+    text tokens, used on every screen. They are now `#8b98ac` and `#7d8a9e`, which is
+    6.0:1 and 5.0:1. **A trap for reviewers:** those overrides live in
+    `src/index.css`, so measuring the class name against Tailwind's default palette
+    reports 2.3:1 for text that is actually fine. Measure `getComputedStyle`, or run
+    `npm run check:dom`.
 34. BoosterGrid reserved one tile's height for a row that could wrap to two: at
     800x600 every row was drawn on top of the next (365 overlapping tiles).
 35. Kanban declared 1000px minimum width inside a 928px area.
