@@ -44,12 +44,17 @@ const STUB = `
   // array are taken from the engine's own export type — a stub that omits a field
   // the screen reads makes the harness lie about the product.
   const events = [
+    // No end time, because that is what a real export looks like: 22 of 22 events
+    // from the engine carried endTime: null, and a stub that always had one hid the
+    // fact that "Add to Planner" never rendered at all.
     { id: 1, subject: 'physics', classType: 'paper', title: '2027 Physics Paper 02',
-      date: '2026-10-03', startTime: '07:00', endTime: '12:00', status: 'scheduled',
+      date: '2026-10-03', startTime: '07:00', endTime: null, status: 'scheduled',
       isFullSyllabus: true, note: 'Attempt all questions.', action: 'Attempt the paper',
       urgency: 'high', confidence: 0.9, links: [{ kind: 'zoom', url: 'https://zoom.us/j/1' }], sources: [] },
+    // With a range, so the time column is exercised at its widest and the status has
+    // a value that needs translating.
     { id: 2, subject: 'physics', classType: 'theory', title: 'Physics Theory Class',
-      date: '2026-10-02', startTime: '15:00', endTime: '19:00', status: 'scheduled',
+      date: '2026-10-02', startTime: '15:00', endTime: '19:00', status: 'rescheduled',
       isFullSyllabus: false, note: '', action: null, urgency: 'normal', confidence: 0.9,
       links: [], sources: [] },
   ];

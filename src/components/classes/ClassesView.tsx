@@ -48,6 +48,22 @@ const KIND_LABEL: Record<string, string> = {
   web: 'Link',
 };
 
+/**
+ * What a status is called on screen.
+ *
+ * The pill printed the engine's own word — `scheduled`, `postponed`, `rescheduled`
+ * — in lowercase, next to a title and an action that are in English. The vocabulary
+ * belongs to the reader, not to the database.
+ */
+const STATUS_LABEL: Record<string, string> = {
+  scheduled: 'Scheduled',
+  rescheduled: 'Moved',
+  postponed: 'Postponed',
+  cancelled: 'Cancelled',
+  started: 'Under way',
+  completed: 'Done',
+};
+
 const STATUS_STYLE: Record<string, string> = {
   scheduled: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
   rescheduled: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
@@ -67,6 +83,9 @@ export function ClassesView({
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('classes');
+  // Twenty rows is a sensible default for a panel, but a default the student can
+  // lift — not a silent ceiling.
+  const [showAllPast, setShowAllPast] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [added, setAdded] = useState<Record<number, boolean>>({});
   const [drafts, setDrafts] = useState<TaskDraft[]>([]);
@@ -331,7 +350,7 @@ export function ClassesView({
       {/* Tabs */}
           <div className="flex items-center gap-1.5 border-b border-white/10">            {(
               [
-                ['classes', `Classes (${upcoming.length})`, CalendarClock],
+                ['classes', `Classes (${upcoming.length + past.length})`, CalendarClock],
                 ['study-plan', `Study plan (${data.boosterPlan?.length ?? 0})`, Zap],
               ] as const
             ).map(([key, label, Icon]) => (
@@ -367,7 +386,7 @@ export function ClassesView({
               {past.length > 0 && (
                 <EventList
                   title="Recent"
-                  events={past.slice(0, 20)}
+                  events={showAllPast ? past : past.slice(0, 20)}
                   open={open}
                   setOpen={setOpen}
                   today={today}
@@ -376,6 +395,16 @@ export function ClassesView({
                   onAdd={addToPlanner}
                   emptyText=""
                 />
+              )}
+              {past.length > 20 && (
+                <button
+                  onClick={() => setShowAllPast((v) => !v)}
+                  className="text-[11px] text-slate-400 hover:text-slate-200 transition-colors"
+                >
+                  {showAllPast
+                    ? 'Show only the newest 20'
+                    : `Show all ${past.length} past classes`}
+                </button>
               )}
             </div>
           ) : (
@@ -479,7 +508,9 @@ function EventRow({
   onAdd: () => void;
 }) {
   const subject = toPlannerSubject(e.subject);
-  const canAdd = Boolean(e.startTime && e.endTime) && !inPlanner && !alreadyAdded;
+  const canAdd = Boolean(e.date && e.startTime) && !inPlanner && !alreadyAdded;
+  // Said on the control itself, because an hour is a guess the student should see.
+  const assumedEnd = !e.endTime;
 
   return (
     <motion.div
@@ -492,7 +523,9 @@ function EventRow({
       )}
     >
       <button onClick={onToggle} className="w-full text-left px-3 py-2.5 flex items-start gap-3">
-        <div className="w-14 shrink-0">
+        {/* Wide enough for "7 AM – 12 PM": the old 56px broke every real range into
+            a line and an orphaned "PM", which is why the rows had unequal heights. */}
+        <div className="w-[68px] shrink-0">
           <p className={cn('text-xs font-semibold', isToday ? 'text-cyan-300' : 'text-slate-300')}>
             {fmtDate(e.date)}
           </p>
@@ -513,7 +546,7 @@ function EventRow({
                 STATUS_STYLE[e.status] ?? STATUS_STYLE.scheduled
               )}
             >
-              {e.status}
+              {STATUS_LABEL[e.status] ?? e.status}
             </span>
           </div>
           {e.action && <p className="text-[11px] text-amber-300/80 mt-0.5">→ {e.action}</p>}
@@ -540,11 +573,16 @@ function EventRow({
             {canAdd && (
               <button
                 onClick={onAdd}
+                title={
+                  assumedEnd
+                    ? 'No end time was announced, so this is added as one hour'
+                    : `Adds ${e.startTime}–${e.endTime} to your Planner`
+                }
                 className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium
                            bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25 transition-colors"
               >
                 <Plus className="h-3 w-3" />
-                Add to Planner
+                Add to Planner{assumedEnd ? ' · 1h' : ''}
               </button>
             )}
             {inPlanner && (
