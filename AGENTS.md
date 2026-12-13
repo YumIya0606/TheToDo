@@ -266,6 +266,16 @@ a rebuild after a front-end change is about four minutes.
 69. The import screen rejected backups of `planner`, `boosters`, `focus` or `tags`
     as "Invalid file format" although its own restore handles all four.
 
+**Focus / the hour circle**
+70. `displayedRef` was an object literal rebuilt each render, so the drain loop
+    read a stale value and the tube froze below its old level while scheduling
+    frames forever. Measured: 109 frames, stuck at 81%.
+71. The app committed the session on `visibilitychange`, which fires on the way
+    back too — alt-tabbing mid-hour banked the session, stopped the timer and
+    emptied the circle.
+72. Minutes rounded the remainder on its own: 3599 s printed "60m".
+73. `repairAnalytics` never incremented its invalid counter, so it always said 0.
+
 ---
 
 ## 8. Ideas for what comes next
