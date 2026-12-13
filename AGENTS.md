@@ -275,6 +275,15 @@ a rebuild after a front-end change is about four minutes.
     emptied the circle.
 72. Minutes rounded the remainder on its own: 3599 s printed "60m".
 73. `repairAnalytics` never incremented its invalid counter, so it always said 0.
+74. A message's identity included the route it arrived on, so the same announcement
+    fetched by the account and by the public preview was stored twice, read twice
+    and drawn twice.
+75. A session paused overnight was credited wholly to the new day, because a
+    restored stopwatch has no live start time and the midnight split measured from
+    "now".
+76. Opening the planner on another day rewrote today's study goal.
+77. Provider timeouts raced a timer against a live fetch: the socket stayed open and
+    the model kept generating. Requests carry an AbortSignal now.
 
 ---
 
