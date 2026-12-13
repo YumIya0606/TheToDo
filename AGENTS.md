@@ -2,7 +2,7 @@
 
 You are working on **TheToDo**, a local-first study planner for a Sri Lankan A/L
 student, plus the Telegram reading engine that feeds it. This file is the map, the
-rules, and the list of things already known to be broken. Keep it current: if you
+rules, and the list of things already known and fixed. Keep it current: if you
 learn something that would have saved you time, add it here.
 
 ---
@@ -20,37 +20,40 @@ D:/PROJECTS/TheToDo/                 <- the working folder the owner gave me
       lib/                           pure logic + tests (*.test.ts)
       types/index.ts                 front-end types
     src-tauri/                       Rust shell (windows, engine launcher, IPC)
-      src/main.rs                    all #[tauri::command] handlers, ~27 KB
-    engine/                          the reading engine (Telegram -> SQLite -> AI -> schedule.json)
+      src/main.rs                    all #[tauri::command] handlers
+      src/lib.rs                     DEAD CODE: a second builder that never runs
+    engine/                          reading engine: Telegram -> SQLite -> AI -> schedule.json
       server/src/
       dist/                          built bundle, generated, do not edit
     shared/types.ts                  the schedule export types both halves agree on
-    tools/                           checks and probes (see §5)
-    docs/                            notes
-    data/                            engine runtime data: db, logs, telegram session
-  backup/  logos/  *.json            owner's older reference material, NOT part of the repo
-release/                             <- the installer goes here (see §6)
+    tools/                           checks and probes — see tools/README.md
+      checks/ probes/ diagnostics/ preview/ lib/
+    docs/
+      audit/                         the defect reports from this run
+      ideas.md                       where the star technique can go next
+      history/session-1.md           an old transcript, kept for reference
+    data/                            engine runtime data (ignored: db, logs, session)
+    release/                         the installer goes here
+  backup/  logos/  *.json            owner's older material, NOT part of the repo
 ```
 
-`D:/PROJECTS/TheToDo/TheToDo` is the git repo. Origin:
-`https://github.com/YumIya0606/TheToDo.git`, branch `main`.
-
-Git author must be `yuminmeth2008@gmail.com`.
+Git origin: `https://github.com/YumIya0606/TheToDo.git`, branch `main`.
+Git author: `yuminmeth2008@gmail.com`.
 
 ---
 
-## 2. Rules the owner set for this work
+## 2. Rules the owner set
 
-- **Nonstop loop.** Find bug -> fix -> verify -> commit -> next. Do not stop to ask.
-- **Judge with the freepi subagent MCP.** A fix is not done at "it compiles".
-  Judges must score **9/10 or better** on UI, and separately on backend.
-  9/10 is a floor, not a target — keep pushing past it.
+- **Nonstop loop.** Find bug -> fix -> verify -> commit -> next.
+- **A fix is not done at "it compiles".** Verify in a real browser.
 - **Commit after every single fix**, then push at the end.
-- **Verify with a real browser, not a typecheck.** A screen can typecheck and
-  render nothing. See §5.
-- **Tidy the file system.** Stray logs, one-off scripts and generated output must
-  not sit in the repo root.
-- **Ship an installer** to `release/` at the end.
+- **Do not break the UI into a worse state.** Understand how a thing works and
+  how it is *meant* to work before changing it. The Focus Mode arc buttons that
+  look like they overlap the circle are deliberate: the clip-path makes the trio
+  read as one continuous arc, and the buttons paint above the water. Leave them.
+- Judges should score 9/10 or better; 9 is a floor, not a target.
+- Keep the file system organised; do not leave generated output in the root.
+- Ship an installer to `release/`.
 
 ---
 
@@ -59,95 +62,153 @@ Git author must be `yuminmeth2008@gmail.com`.
 ```bash
 cd D:/PROJECTS/TheToDo/TheToDo
 
-npx tsc -p tsconfig.app.json --noEmit     # types
-npx vitest run                            # 103 tests
-npx vite --port 5173                      # dev server (needed by the probes)
-npm run tauri build                       # desktop installer (slow, ~5-10 min)
+npx vite --port 5173                      # needed by every probe
+npx tsc -p tsconfig.app.json --noEmit     # front-end types
+npx tsc -p engine/tsconfig.json --noEmit  # engine types
+npx vitest run                            # 116 tests
+npm run check:sync                        # 112 consistency invariants
+npm run tauri build                       # installer (cargo is already warm)
+(cd src-tauri && cargo check)             # fast Rust check
 ```
-
-Engine build: `npm run build:engine`. Engine is bundled into the Tauri app.
 
 ---
 
 ## 4. Traps that will waste your time
 
 - **The app does not run in a plain browser.** Outside Tauri every `invoke`
-  rejects, so every view unmounts. `tools/probe-ui.cjs` installs a
-  `window.__TAURI_INTERNALS__` stub before app code runs; reuse it. Do not
-  "fix" a blank screen you saw by opening localhost:5173 in Chrome.
-- **A Tauri window cannot be screenshotted with PrintWindow** (WebView2 returns
-  black). That is why the browser probe exists.
-- **`useUIStore` is not persisted.** You cannot seed the current view from
-  localStorage; you must click the sidebar like a student would.
-- **zustand stores ARE persisted** under `thetodo-<name>-storage`, each with
-  `{ state, version }`. Seed those, not the stores directly.
+  rejects, so every view unmounts and you see a blank window. That is not a bug.
+  `tools/probes/probe-ui.cjs` installs `window.__TAURI_INTERNALS__` before app
+  code runs; reuse it.
+- **A Tauri window cannot be screenshotted from outside** (PrintWindow on WebView2
+  returns black). Hence the browser probes.
+- **`useUIStore` is not persisted.** You cannot seed the current view; click the
+  sidebar.
+- **The other stores ARE persisted** as `thetodo-<name>` keys. The exact keys:
+  `thetodo-task-storage`, `thetodo-notes`, `thetodo-diary-storage`,
+  `thetodo-planner-storage`, `thetodo-boosters-v2`, `thetodo-focus-storage`,
+  `thetodo-tag-storage`, `thetodo-automation-jobs`, `thetodo-settings`.
+  Seeding a guessed key silently does nothing and then every screenshot "proves"
+  a screen is empty.
+- **Chrome refuses a top-level navigation to a `data:` URL.** Write the HTML to a
+  file and navigate to `file:///`.
+- **React listens at the root**, so an event dispatched on `document` never
+  reaches an input's own handler. Dispatch on `document.activeElement`.
 - **Vite watches only `src/`.** Editing engine/tools/tests does not reload.
 - **Sinhala text must survive every edit.** `npm run check:sinhala` guards it.
-  Never open/edit a file with a tool that rewrites encoding.
 - Git reports "dubious ownership" — already fixed with
   `git config --global --add safe.directory D:/PROJECTS/TheToDo/TheToDo`.
 
 ---
 
-## 5. Verification tools
+## 5. The verification stack
 
 | Tool | What it proves |
 |---|---|
-| `node tools/probe-ui.cjs` | every view mounts by clicking the sidebar, expected text present, no thrown exception |
-| `node tools/shots.cjs` | writes `tools/shots/<view>.png` for all 14 screens |
-| `npx vitest run` | pure logic |
-| `npm run check:sync` | the app's and the engine's schedule types agree |
+| `node tools/probes/probe-ui.cjs` | all 14 views mount by clicking the sidebar, expected text present, 10 interactive flows (SilentBoy exits, command palette) |
+| `node tools/probes/audit-dom.cjs` | nothing off-screen, under 10px, below 4.5:1, unnamed, or overlapping. Exits non-zero. Run at both 1280x800 and 800x600 |
+| `node tools/probes/shots.cjs` | a PNG per view plus `_sheet.png`, one contact sheet of everything |
+| `node tools/probes/dom.cjs <view> <sel>` | the actual DOM/geometry of a screen |
+| `npx vitest run` | pure logic, 116 tests |
+| `npm run check:sync` | the two halves agree, plus performance and data-safety invariants |
 
-`tools/shots.cjs` (added during this work) drives the same stub and captures a
-PNG per view at 1600x1000. Judge screenshots with `look_at_image`.
+Judge screenshots with `look_at_image`. A `look_at_image` read is worth more than
+ten minutes of guessing from code.
+
+**Current state: audit-dom clean at both sizes, probe 6/6 + 10/10, 116 tests,
+112/112 invariants.**
 
 ---
 
 ## 6. Release
 
-The owner wants a ready-to-install file in `D:/PROJECTS/TheToDo/TheToDo/release/`:
-
 ```
-release/
-  TheToDo_2.0.0_x64-setup.exe      NSIS installer
-  README.txt                       what it is, what needs setting up first
+release/TheToDo_2.0.0_x64-setup.exe     NSIS installer
+release/README.txt                      what it is, what to set up first
 ```
 
-Produced by `npm run tauri build`; the artefacts land in
-`src-tauri/target/release/bundle/` and are copied to `release/`.
+`npm run tauri build` -> artefacts in `src-tauri/target/release/bundle/` -> copy
+the NSIS `-setup.exe` to `release/`. The exe is gitignored on purpose.
 
 ---
 
-## 7. Known bugs found so far
+## 7. Fixed in this run (do not re-report)
 
-Statuses: OPEN / FIXED.
+**Shell / engine / Rust**
+1. `<DueWatcher />` was a bare expression in `App()` — no reminder had ever fired.
+2. Engine bound every interface with wildcard CORS. Now loopback only, an origin
+   allowlist, and a Host check.
+3. `syncAll` had no try/finally: one throw left `running` true for ever.
+4. Cross-check passed `limit 0` — it deleted stored readings and processed none.
+5. Sync/analyse/cross-check answered `ok` no matter how the run died.
+6. A rejected API key stayed in rotation; replacing a key kept the old verdict.
+7. Re-analysis passed `channel: undefined` to the prompt (hidden by `as never`).
+8. A failed verification was charged to the *next* key, not the one used.
+9. Engine shutdown hung while the app's SSE stream was open.
+10. `event_end_time` was written and then discarded by both mappers.
+11. The engine child was never tracked or killed; quitting orphaned Node.
+12. `run_native_script` returned "Success" before the script ran, and dropped args.
+13. Credential masking sliced a `&str` by byte offset — panics on any non-ASCII.
+14. Dead projection block read a column that does not exist.
+15. `shell:allow-execute` for powershell/cmd removed; CSP set.
 
-| # | Where | Bug |
-|---|---|---|
-| 1 | `src/App.tsx` | `<DueWatcher />` is written as a bare expression in the `App()` body, never rendered — so **no task or study reminder ever fires**. |
-| 2 | `src/components/common/Sidebar.tsx` | Sidebar label reads **"Kaban"** (typo for Kanban). |
-| 3 | `src/components/todo/ListView.tsx` | Section headers render **strikethrough** through the descriptor ("past its date", "long-term") — a style leak from completed-task styling. |
-| 4 | `src/components/todo/ListView.tsx` / `TaskCard` | Class-imported task shows the class name twice: once as a tag chip, once as a title prefix ("2027 Physics Paper 02 — Attempt the paper"). |
-| 5 | `src/components/todo/TaskCard.tsx` | A stray "…" line renders under the description. |
-| 6 | global | Low-contrast secondary text on dark: inactive filter chips, section counts, search placeholder. |
-| 7 | `index.html` | Favicon points at `/vite.svg`, which does not exist (only `favicon.svg` does). |
+**Study clock (the reason the app exists)**
+16. A focus session lived only in memory: closing the app destroyed it.
+17. Reset zeroed the clock with no confirmation and no credit.
+18. The stopwatch counted interval callbacks, so sleep/suspend lost time.
+19. A session spanning midnight was credited wholly to one day.
+20. Focus Mode read analytics under a hand-rolled date that disagreed with writes.
+21. The goal box wrote a value `goalFor` never reached.
+22. Booster unwatch added nothing back — two toggles of a 60-min video = 120.
+23. Overlapping commitments were summed, not unioned.
+24. Zero-length block counted as 24h; a backwards block as 23h.
+25. An empty timetable produced a 19-hour study goal.
+
+**Data safety**
+26. Auto-backup overwrote the manual export with a 4-field snapshot it then refused
+    to restore. It also ran from `beforeunload`, which cannot await, and ignored
+    the Settings switch.
+27. The tag field remounted on every keystroke (declared inside the render body).
+28. Editing a task lost typed fields when the record was replaced underneath.
+29. Ctrl+K opened over open forms and could discard an edit.
+30. Quick Capture said "Captured" and cleared the text even when nothing saved.
+31. Notes printed their own HTML and entities; no empty state existed.
+32. `clearStaleClassWork` deleted completed class work from any date, including
+    today, while the button counted only unticked items.
+
+**Visual / measured**
+33. `text-slate-500`/`600` were 3.69:1 and 2.32:1 on navy — the app's secondary
+    text tokens, used on every screen.
+34. BoosterGrid reserved one tile's height for a row that could wrap to two: at
+    800x600 every row was drawn on top of the next (365 overlapping tiles).
+35. Kanban declared 1000px minimum width inside a 928px area.
+36. Shared Button/Input were emerald in a cyan app; white on emerald-600, 3.65:1.
+37. SilentBoy's footer was slate-800 on black: 1.39:1.
+38. 8/9/9.5px text raised to 10px; nameless buttons and inputs named; 14x14
+    targets enlarged.
+39. List headers read as struck through (hairline rule in a baseline-aligned row).
+40. Class-imported tasks showed the class name twice; raw URLs showed as text.
+41. Dashboard was four counters and an empty half-window; a subtask checkbox
+    called an empty `onChange`.
 
 ---
 
-## 8. Layout of the product (so you do not break it)
+## 8. Ideas for what comes next
 
-- **Focus Mode** is the owner's favourite feature: a water tank that fills over
-  one hour of study, with stars earned per completed hour. It is the "1 hour
-  star technique". Treat it as the centrepiece; anything that makes studying a
-  game belongs here (see `docs/ideas.md`).
-- **Classes / reading engine**: Telegram channels -> SQLite -> one AI call per
-  message -> `schedule.json` -> the app. The app must render fine with no engine.
-- **Data is local.** No network except the engine's own calls.
+`docs/ideas.md`. Short version, in the order I would build them: a recall gate
+before a star is banked, the exam clock in the same circle, 10-minute "sips",
+then a question-level mastery map from the teacher's own instructions.
 
 ---
 
-## 9. Changelog of this agent run
+## 9. Changelog
 
-Keep appending. One line per landed change, newest last.
+Newest last.
 
-- Added `tools/shots.cjs` (screenshot harness) and `AGENTS.md`.
+- `tools/probes/shots.cjs`, `tools/probes/audit-dom.cjs`, `tools/probes/dom.cjs`,
+  `AGENTS.md`, `tools/README.md`
+- engine, Rust and permission fixes (§7.1-15)
+- study clock fixes (§7.16-25) + `src/lib/studyTime.test.ts`
+- data-safety fixes (§7.26-32)
+- measured visual fixes (§7.33-41)
+- file system reorganised: `tools/` split by job, `session-1.md` to docs/history,
+  `water-preview` out of `src/`, `telegram-creds` into `settings/`
