@@ -69,7 +69,7 @@ export function StudyPointerBanner({
           {pointer.tute && (
             <span
               className={cn(
-                'px-1.5 py-0.5 rounded text-[9.5px]',
+                'px-1.5 py-0.5 rounded text-[10px]',
                 light ? 'bg-cyan-100 text-cyan-700' : 'bg-cyan-500/15 text-cyan-300'
               )}
             >
@@ -79,7 +79,7 @@ export function StudyPointerBanner({
           {qLabel && (
             <span
               className={cn(
-                'px-1.5 py-0.5 rounded text-[9.5px]',
+                'px-1.5 py-0.5 rounded text-[10px]',
                 light ? 'bg-slate-100 text-slate-600' : 'bg-white/5 text-slate-400'
               )}
               title={pointer.questions.length ? pointer.questions.join(', ') : undefined}

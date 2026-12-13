@@ -169,7 +169,7 @@ export function ChannelsPanel({
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5">
         <div
           className={cn(
-            'px-2 py-0.5 rounded text-[9.5px] font-medium ring-1 shrink-0',
+            'px-2 py-0.5 rounded text-[10px] font-medium ring-1 shrink-0',
             state?.authenticated
               ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/25'
               : 'bg-amber-500/15 text-amber-300 ring-amber-500/25'
@@ -306,12 +306,12 @@ export function ChannelsPanel({
                       @{c.username}
                       <ExternalLink className="h-2.5 w-2.5 opacity-50" />
                     </a>
-                    <span className="px-1.5 py-0.5 rounded text-[9px] bg-white/5 text-slate-400 capitalize">
+                    <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-slate-400 capitalize">
                       {c.kind}
                     </span>
                     <span
                       className={cn(
-                        'px-1.5 py-0.5 rounded text-[9px]',
+                        'px-1.5 py-0.5 rounded text-[10px]',
                         c.subject === 'physics'
                           ? 'bg-indigo-500/15 text-indigo-300'
                           : c.subject === 'combined_maths'
@@ -326,12 +326,12 @@ export function ChannelsPanel({
                           : c.subject}
                     </span>
                     {unread && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/15 text-amber-300">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/15 text-amber-300">
                         needs account
                       </span>
                     )}
                     {c.enabled === 0 && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-slate-500/15 text-slate-400">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-500/15 text-slate-400">
                         paused
                       </span>
                     )}
@@ -390,11 +390,11 @@ export function ChannelsPanel({
                         }}
                       />
                     </div>
-                    <span className="text-[9.5px] text-slate-500 font-mono tabular-nums">
+                    <span className="text-[10px] text-slate-500 font-mono tabular-nums">
                       {s.understood}/{s.messages}
                     </span>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[9.5px] text-slate-500">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[10px] text-slate-500">
                     <span className="flex items-center gap-1">
                       <MessageSquare className="h-2.5 w-2.5" /> {s.messages}
                     </span>

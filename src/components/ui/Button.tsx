@@ -9,13 +9,18 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', ...props }, ref) => {
-    const base = "inline-flex items-center justify-center rounded-lg font-medium transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 disabled:opacity-50 disabled:pointer-events-none";
+    // These primitives were the only emerald-green controls in a cyan-and-blue
+    // interface, so a "Create First Entry" button read as a different product, and
+    // white on emerald-600 measured 3.65:1 — under the 4.5:1 body-text minimum. The
+    // ring follows the accent too, so focus is visible against the navy instead of
+    // being a green halo that looks like a validation error.
+    const base = "inline-flex items-center justify-center rounded-lg font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a192f] disabled:opacity-50 disabled:pointer-events-none";
     
     const variants = {
-      primary: "bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/20",
+      primary: "bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold shadow-lg shadow-cyan-900/25",
       secondary: "bg-slate-800 hover:bg-slate-700 text-slate-100",
       outline: "border border-slate-700 hover:bg-slate-800 text-slate-300",
-      ghost: "hover:bg-slate-800/50 text-slate-400 hover:text-slate-100",
+      ghost: "hover:bg-slate-800/50 text-slate-300 hover:text-slate-100",
       danger: "bg-red-900/50 hover:bg-red-800/50 text-red-200 border border-red-900/50",
     };
 
@@ -39,7 +44,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     <input
       ref={ref}
       className={cn(
-        "flex h-10 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all",
+        "flex h-10 w-full rounded-lg border border-slate-700 bg-slate-900/50 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500/60 transition-all",
         className
       )}
       {...props}

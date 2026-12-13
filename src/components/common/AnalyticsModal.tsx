@@ -198,7 +198,7 @@ export function AnalyticsModal({ open, onClose }: { open: boolean; onClose: () =
                     const pct = (secs / maxDay) * 100;
                     return (
                       <div key={key} className="flex-1 min-w-[26px] flex flex-col items-center gap-1">
-                        <span className="text-[9px] text-slate-600 tabular-nums">{fmt(secs)}</span>
+                        <span className="text-[10px] text-slate-600 tabular-nums">{fmt(secs)}</span>
                         <div
                           className={cn(
                             'w-full rounded-t transition-[height] duration-500',
@@ -209,7 +209,7 @@ export function AnalyticsModal({ open, onClose }: { open: boolean; onClose: () =
                         />
                         <span
                           className={cn(
-                            'text-[9px]',
+                            'text-[10px]',
                             isToday ? 'text-cyan-300' : 'text-slate-600'
                           )}
                         >
@@ -239,7 +239,7 @@ export function AnalyticsModal({ open, onClose }: { open: boolean; onClose: () =
                       <div key={key} className="rounded-lg border border-white/10 bg-white/[0.02] p-2.5">
                         <p className="text-[11px] font-semibold text-slate-300 mb-1.5">
                           {long}
-                          {isToday && <span className="ml-1.5 text-cyan-400 text-[9px]">today</span>}
+                          {isToday && <span className="ml-1.5 text-cyan-400 text-[10px]">today</span>}
                         </p>
                         <div className="space-y-1">
                           {SUBJECTS.map((s) => {

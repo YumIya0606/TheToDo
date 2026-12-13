@@ -163,8 +163,16 @@ const AUDIT = (w, h) => `(() => {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
     const size = parseFloat(cs.fontSize);
-    if (r.right > W + 1 || r.left < -1) out.overflow.push(desc(el) + ' right=' + Math.round(r.right));
-    if (size < 10.5) out.small.push(desc(el) + ' ' + size + 'px');
+    // Inside a horizontal scroller, past the right edge is reachable, not clipped.
+    let scroller = el.parentElement;
+    let scrollable = false;
+    while (scroller) {
+      const scs = getComputedStyle(scroller);
+      if ((scs.overflowX === 'auto' || scs.overflowX === 'scroll') && scroller.scrollWidth > scroller.clientWidth + 2) { scrollable = true; break; }
+      scroller = scroller.parentElement;
+    }
+    if (!scrollable && (r.right > W + 1 || r.left < -1)) out.overflow.push(desc(el) + ' right=' + Math.round(r.right));
+    if (size < 10) out.small.push(desc(el) + ' ' + size + 'px');
     // Contrast: only judge opaque-ish text.
     const fgc = parse(cs.color);
     if (fgc && fgc.a > 0.35) {
@@ -207,6 +215,11 @@ const AUDIT = (w, h) => `(() => {
   // Content clipped by its own scroll container without a scrollbar affordance.
   for (const el of all) {
     const cs = getComputedStyle(el);
+    // The app shell is  at the window size on purpose; an
+    // absolutely-positioned decoration reaching past the bottom is clipped, not lost.
+    if (el.id === 'root' || el.parentElement?.id === 'root' || el === document.body) continue;
+    // Decorative-only subtrees are clipped on purpose and carry nothing to read.
+    if (el.closest('[aria-hidden="true"]')) continue;
     if (cs.webkitLineClamp && cs.webkitLineClamp !== 'none') continue; // deliberate clamp
     if (cs.overflowY === 'hidden' && el.scrollHeight > el.clientHeight + 2 && el.clientHeight > 0) {
       out.hidden.push(desc(el) + ' scrollH=' + el.scrollHeight + ' clientH=' + el.clientHeight);

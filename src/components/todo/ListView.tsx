@@ -127,7 +127,7 @@ export function ListView() {
             >
               <Icon className="h-3 w-3" />
               {s.label}
-              <span className="text-[9px] opacity-80 tabular-nums">{s.count}</span>
+              <span className="text-[10px] opacity-80 tabular-nums">{s.count}</span>
             </button>
           );
         })}

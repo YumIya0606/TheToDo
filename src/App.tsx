@@ -506,7 +506,7 @@ function App() {
                 </span>
                 {isRunning && hasSelection && (
                   <span
-                    className="text-[9px] text-slate-200 tracking-[0.3em] uppercase mt-1 animate-pulse"
+                    className="text-[10px] text-slate-200 tracking-[0.3em] uppercase mt-1 animate-pulse"
                     style={{ textShadow: '0 1px 10px rgba(2,10,26,0.95)' }}
                   >
                     recording
@@ -661,7 +661,7 @@ function App() {
     )}>
       {/* Ambient aurora depth (hidden in immersive modes) */}
       {!(isSilentMode || isSilentBoy) && (
-        <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
           <div className="aurora-blob aurora-1" />
           <div className="aurora-blob aurora-2" />
           <div className="aurora-blob aurora-3" />
@@ -862,17 +862,22 @@ function FocusAnalyticsPanel({
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="text-slate-500 tabular-nums">{fmt(seconds)}</span>
+                  {/* These were bare 14x14 icons: below the 24px minimum a pointer
+                      target needs, and nameless to a screen reader. The padding is
+                      the target; the icon stays the same size. */}
                   <button
                     onClick={() => openPopover(name, 'edit', seconds)}
                     title={`Edit total for ${name}`}
-                    className="text-slate-600 hover:text-amber-400 transition-colors"
+                    aria-label={`Edit total time for ${name}`}
+                    className="p-1.5 -m-1 rounded-md text-slate-400 hover:text-amber-300 hover:bg-amber-500/10 transition-colors"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
                   <button
                     onClick={() => openPopover(name, 'add', 0)}
                     title={`Add time to ${name}`}
-                    className="text-slate-600 hover:text-cyan-400 transition-colors"
+                    aria-label={`Add time to ${name}`}
+                    className="p-1.5 -m-1 rounded-md text-slate-400 hover:text-cyan-300 hover:bg-cyan-500/10 transition-colors"
                   >
                     <PlusCircle className="h-3.5 w-3.5" />
                   </button>

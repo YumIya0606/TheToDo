@@ -273,7 +273,7 @@ export function PlannerView() {
               {isToday && (
                 <span className="absolute -top-1 -right-1 h-1.5 w-1.5 rounded-full bg-cyan-400" />
               )}
-              <span className="block text-[9px] tabular-nums opacity-60 mt-0.5">{fmtMinutes(dFree)}</span>
+              <span className="block text-[10px] tabular-nums opacity-60 mt-0.5">{fmtMinutes(dFree)}</span>
             </button>
           );
         })}
@@ -484,7 +484,7 @@ export function PlannerView() {
                   </span>
                   <button
                     onClick={() => removeCommitment(c.id)}
-                    className="text-slate-600 hover:text-red-400 transition-colors"
+                    className="p-1.5 -m-1 rounded-md text-slate-400 hover:text-red-300 hover:bg-red-500/10 transition-colors"
                     title="Remove"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -514,7 +514,7 @@ export function PlannerView() {
                             updateCommitment(c.id, { days: on ? c.days.filter((x) => x !== d) : [...c.days, d].sort() })
                           }
                           className={cn(
-                            'w-5 h-5 rounded text-[9px] font-medium transition-all',
+                            'w-6 h-6 rounded text-[10px] font-medium transition-all',
                             on
                               ? 'bg-cyan-500/20 text-cyan-300'
                               : 'bg-white/5 text-slate-600 hover:text-slate-400'
@@ -585,6 +585,7 @@ export function PlannerView() {
               onChange={(e) => setNewLabel(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddCommitment()}
               placeholder="Add a commitment (e.g. Physics class, Sleep, Cricket)…"
+              aria-label="New commitment name"
               className="w-full bg-transparent text-sm text-white placeholder-slate-600 outline-none border-b border-white/10 focus:border-cyan-500/50 pb-1.5"
             />
             <div className="flex items-center gap-2 flex-wrap">
@@ -609,7 +610,7 @@ export function PlannerView() {
                       key={d}
                       onClick={() => setNewDays((prev) => (on ? prev.filter((x) => x !== d) : [...prev, d].sort()))}
                       className={cn(
-                        'w-5 h-5 rounded text-[9px] font-medium transition-all',
+                        'w-6 h-6 rounded text-[10px] font-medium transition-all',
                         on ? 'bg-cyan-500/20 text-cyan-300' : 'bg-white/5 text-slate-600 hover:text-slate-400'
                       )}
                     >
@@ -662,8 +663,9 @@ export function PlannerView() {
                 <span className="text-xs text-cyan-300/80 tabular-nums">{r.time}</span>
                 <button
                   onClick={() => removeReminder(r.id)}
-                  className="text-slate-600 hover:text-red-400 transition-colors"
+                  className="p-1.5 -m-1 rounded-md text-slate-400 hover:text-red-300 hover:bg-red-500/10 transition-colors"
                   title="Remove"
+                  aria-label="Remove reminder"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>

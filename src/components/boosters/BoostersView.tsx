@@ -321,6 +321,9 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
                 onChange={(e) => setRangeFrom(e.target.value)}
                 inputMode="numeric"
                 placeholder="100"
+                aria-label="First episode in the range"
+                title="First episode"
+
                 className={cn(
                   'w-full rounded-xl px-3 py-2 text-sm outline-none border tabular-nums',
                   light ? 'bg-slate-50 border-slate-200 text-slate-700 focus:border-cyan-400' : 'bg-white/[0.04] border-white/10 text-slate-200 focus:border-cyan-500/50'
@@ -332,6 +335,9 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
                 onChange={(e) => setRangeTo(e.target.value)}
                 inputMode="numeric"
                 placeholder="210"
+                aria-label="Last episode in the range"
+                title="Last episode"
+
                 className={cn(
                   'w-full rounded-xl px-3 py-2 text-sm outline-none border tabular-nums',
                   light ? 'bg-slate-50 border-slate-200 text-slate-700 focus:border-cyan-400' : 'bg-white/[0.04] border-white/10 text-slate-200 focus:border-cyan-500/50'

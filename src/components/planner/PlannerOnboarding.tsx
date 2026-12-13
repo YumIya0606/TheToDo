@@ -129,6 +129,7 @@ export function PlannerOnboarding({ onFinish }: { onFinish: () => void }) {
               onChange={(e) => setCustomLabel(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && addCustom()}
               placeholder="e.g. Physics tuition, Cricket practice…"
+              aria-label="New commitment name"
               className="w-full bg-transparent text-sm text-white placeholder-slate-600 outline-none border-b border-white/10 focus:border-cyan-500/50 pb-1.5"
             />
             <div className="flex items-center gap-2 flex-wrap">
@@ -259,7 +260,7 @@ export function PlannerOnboarding({ onFinish }: { onFinish: () => void }) {
                       style={{ height: `${h}%` }}
                     />
                   </div>
-                  <span className="text-[9px] text-slate-500">{DAY_LABELS[day]}</span>
+                  <span className="text-[10px] text-slate-500">{DAY_LABELS[day]}</span>
                 </div>
               );
             })}

@@ -230,7 +230,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                 <p className="text-[11px] text-slate-600 mt-1.5 tracking-[0.3em] uppercase">
                   deep writing · lyrics · poetry
                 </p>
-                <p className="text-[11px] text-slate-700 mt-2 tabular-nums">
+                <p className="text-[11px] text-slate-500 mt-2 tabular-nums">
                   {pieces.length} piece{pieces.length === 1 ? '' : 's'} · {totalWords.toLocaleString()}{' '}
                   words
                 </p>
@@ -239,13 +239,13 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
               <div className="flex items-center gap-2">
                 {pieces.length > 4 && (
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-700" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
                     <input
                       id="silentboy-search"
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="Search…  /"
-                      className="h-9 w-44 pl-8 pr-3 text-xs bg-white/[0.03] border border-white/10 rounded-full text-slate-300 outline-none focus:border-slate-600 placeholder:text-slate-700 transition-colors"
+                      className="h-9 w-44 pl-8 pr-3 text-xs bg-white/[0.03] border border-white/10 rounded-full text-slate-300 outline-none focus:border-slate-600 placeholder:text-slate-500 transition-colors"
                     />
                   </div>
                 )}
@@ -254,7 +254,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                   className="flex items-center gap-2 h-9 px-4 text-sm border border-slate-800 rounded-full text-slate-400 hover:text-slate-100 hover:border-slate-600 transition-all"
                 >
                   <Plus className="h-4 w-4" /> New Piece
-                  <kbd className="text-[9px] text-slate-600 border border-slate-800 rounded px-1">
+                  <kbd className="text-[10px] text-slate-600 border border-slate-800 rounded px-1">
                     ⌘N
                   </kbd>
                 </button>
@@ -264,12 +264,12 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
             {pieces.length === 0 ? (
               <button
                 onClick={startNew}
-                className="w-full py-28 text-slate-700 hover:text-slate-400 transition-all text-sm tracking-[0.2em]"
+                className="w-full py-28 text-slate-500 hover:text-slate-400 transition-all text-sm tracking-[0.2em]"
               >
                 the silence is waiting — write your first piece
               </button>
             ) : filtered.length === 0 ? (
-              <p className="py-20 text-center text-sm text-slate-700 tracking-[0.2em]">
+              <p className="py-20 text-center text-sm text-slate-500 tracking-[0.2em]">
                 nothing matches “{query}”
               </p>
             ) : (
@@ -299,7 +299,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                             {piece.mood ?? 'Silent'}
                           </span>
                           {piece.isLocked && (
-                            <Lock className="h-3 w-3 text-slate-700" aria-label="Locked" />
+                            <Lock className="h-3 w-3 text-slate-500" aria-label="Locked" />
                           )}
                         </div>
                         <p
@@ -317,9 +317,9 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                               month: 'short',
                             })}
                           </span>
-                          <span className="text-slate-800">·</span>
+                          <span className="text-slate-600">·</span>
                           <span>{words} words</span>
-                          <span className="text-slate-800">·</span>
+                          <span className="text-slate-600">·</span>
                           <span>{readingTime(Math.max(1, Math.round(words / 200)))}</span>
                         </div>
                       </button>
@@ -329,7 +329,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                           <button
                             onClick={() => startEdit(piece)}
                             aria-label="Edit"
-                            className="p-1.5 text-slate-700 hover:text-slate-300 transition-all"
+                            className="p-1.5 text-slate-500 hover:text-slate-300 transition-all"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -346,11 +346,11 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                             'p-1.5 transition-all',
                             confirmDelete === piece.id
                               ? 'text-rose-400'
-                              : 'text-slate-800 hover:text-rose-400'
+                              : 'text-slate-600 hover:text-rose-400'
                           )}
                         >
                           {confirmDelete === piece.id ? (
-                            <span className="text-[9px] tracking-widest pr-1">SURE</span>
+                            <span className="text-[10px] tracking-widest pr-1">SURE</span>
                           ) : null}
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -361,7 +361,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
               </div>
             )}
 
-            <p className="mt-14 text-center text-[10px] text-slate-800 tracking-[0.25em] tabular-nums">
+            <p className="mt-14 text-center text-[10px] text-slate-600 tracking-[0.25em] tabular-nums">
               {monthName} · esc to leave
             </p>
           </motion.div>
@@ -388,7 +388,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
               >
                 <Pencil className="h-3.5 w-3.5" /> Edit
               </button>
-              <span className="ml-auto text-[10px] text-slate-700 tracking-widest tabular-nums">
+              <span className="ml-auto text-[10px] text-slate-500 tracking-widest tabular-nums">
                 esc to go back
               </span>
             </div>
@@ -409,7 +409,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
             >
               {reading.content}
             </p>
-            <p className="mt-8 text-[10px] text-slate-700 tracking-widest tabular-nums">
+            <p className="mt-8 text-[10px] text-slate-500 tracking-widest tabular-nums">
               {new Date(reading.date).toLocaleDateString('en-GB', {
                 weekday: 'long',
                 day: 'numeric',
@@ -450,7 +450,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                     onClick={() => setMood(m.label)}
                     className={cn(
                       'flex-shrink-0 px-2.5 py-1 text-[10px] tracking-widest rounded-full border transition-all',
-                      mood === m.label ? m.color : 'border-slate-900 text-slate-700 hover:text-slate-500'
+                      mood === m.label ? m.color : 'border-slate-900 text-slate-500 hover:text-slate-500'
                     )}
                   >
                     {m.label}
@@ -490,7 +490,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
               className={cn(
                 'flex-1 min-h-0 w-full bg-transparent text-xl leading-loose resize-none outline-none',
                 'max-w-3xl mx-auto block px-8 text-center',
-                'placeholder:text-slate-800 caret-cyan-400',
+                'placeholder:text-slate-600 caret-cyan-400',
                 FONT_CLASS[font]
               )}
             />
@@ -498,7 +498,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
             <div
               className={cn(
                 'pb-6 pt-2 text-center text-[10px] tracking-widest tabular-nums transition-opacity duration-700',
-                isTyping ? 'opacity-0' : 'opacity-100 text-slate-800'
+                isTyping ? 'opacity-0' : 'opacity-100 text-slate-600'
               )}
             >
               {countWords(content)} words · {content.split('\n').length} lines · esc to leave

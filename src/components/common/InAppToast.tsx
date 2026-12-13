@@ -45,7 +45,9 @@ export function InAppToastHost() {
             <p className="text-sm text-cyan-50 font-medium flex-1">{toast.message}</p>
             <button
               onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
-              className="text-slate-500 hover:text-white transition-colors flex-shrink-0"
+              aria-label="Dismiss notification"
+              title="Dismiss"
+              className="p-1 -m-1 rounded text-slate-400 hover:text-white transition-colors flex-shrink-0"
             >
               <X className="h-4 w-4" />
             </button>

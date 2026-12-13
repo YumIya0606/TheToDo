@@ -30,6 +30,7 @@ export function NotesView() {
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Search notes..."
+            aria-label="Search notes"
             className="w-full rounded-lg border border-cyan-900/50 bg-[#060f1c] pl-10 pr-4 py-2.5 text-sm text-white focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 outline-none"
           />
         </div>

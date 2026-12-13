@@ -111,7 +111,7 @@ export function ReadingWindowControl({ onChanged }: { onChanged: () => void }) {
                 {on && <Check className="h-3 w-3" />}
                 {p.label}
               </span>
-              <span className="text-[9.5px] opacity-60">{p.hint}</span>
+              <span className="text-[10px] opacity-60">{p.hint}</span>
             </button>
           );
         })}

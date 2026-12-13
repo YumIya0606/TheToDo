@@ -54,7 +54,7 @@ const Chip = memo(function Chip({ num, minutes, watched, missed, selected, light
     >
       {num}
       {size === 'md' && (
-        <span className="text-[8px] font-medium opacity-60 mt-0.5">{durationLabel(minutes)}</span>
+        <span className="text-[10px] font-medium opacity-70 mt-0.5">{durationLabel(minutes)}</span>
       )}
     </button>
   );
@@ -72,6 +72,13 @@ const Chip = memo(function Chip({ num, minutes, watched, missed, selected, light
  * Capture overlay, which is a transparent always-on-top window and therefore has to
  * recomposite as it scrolls. Roughly twenty rows is the same work turned around
  * twenty times instead of four hundred and sixty.
+ */
+/**
+ * Episodes per chunk.
+ *
+ * Each chunk is laid out as its own grid, so the count only decides how much DOM
+ * is walked at once — it no longer has to match the number of tiles that fit on a
+ * line.
  */
 const PER_ROW = 24;
 
@@ -147,13 +154,19 @@ export const BoosterGrid = memo(function BoosterGrid({
       {rows.map((row, r) => (
         <div
           key={r}
-          // Off-screen rows are skipped wholesale. The intrinsic size keeps the
-          // scrollbar honest while they are skipped, so the bar does not jump.
+          // A real grid, not `flex flex-wrap` with a guessed row height.
+          //
+          // This carried `content-visibility: auto` with an intrinsic size of one
+          // tile, and the row was `flex-wrap`. At the default window that happened
+          // to be one line, so it looked right; at 800x600 the 24 tiles wrapped to
+          // two lines while the browser still reserved one line, and the rows were
+          // drawn on top of each other — 365 episode tiles overlapping, numbers
+          // unreadable. A fixed column count per row removes the guesswork, and the
+          // chunking alone is what keeps the work bounded.
           style={{
-            contentVisibility: 'auto',
-            containIntrinsicSize: size === 'sm' ? '28px' : '44px',
+            gridTemplateColumns: `repeat(auto-fill, ${size === 'sm' ? '34px' : '40px'})`,
           }}
-          className="flex flex-wrap gap-1.5"
+          className="grid gap-1.5 justify-start"
         >
           {row.map((e) => (
             <Chip
@@ -181,6 +194,7 @@ export const BoosterGrid = memo(function BoosterGrid({
           <AddTile light={light} size={size} onAdd={onAdd} />
         </div>
       )}
+      {/* The tiles are fixed-width, so the grid above must not stretch them. */}
     </div>
   );
 });

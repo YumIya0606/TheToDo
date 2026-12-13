@@ -85,7 +85,7 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
               recurring thing it is. */}
           {fromClass && (
             <span
-              className="inline-flex items-center gap-1 mb-1 px-1.5 py-px rounded text-[9px]
+              className="inline-flex items-center gap-1 mb-1 px-1.5 py-px rounded text-[10px]
                          bg-cyan-500/12 text-cyan-300/90 border border-cyan-500/20 max-w-full"
               title={
                 commitment

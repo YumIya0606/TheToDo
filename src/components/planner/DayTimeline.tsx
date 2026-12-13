@@ -96,7 +96,7 @@ export function DayTimeline({
 
       <div className="flex gap-2.5">
         {/* Hour gutter, right-aligned so the labels line up with the gridlines. */}
-        <div className="shrink-0 text-[9px] text-slate-600 tabular-nums" style={{ height }}>
+        <div className="shrink-0 text-[10px] text-slate-600 tabular-nums" style={{ height }}>
           {Array.from({ length: toHour - fromHour }, (_, i) => fromHour + i).map((h) => (
             <div key={h} className="relative" style={{ height: PX_PER_HOUR }}>
               <span className="absolute -top-1.5 right-0">
@@ -129,7 +129,7 @@ export function DayTimeline({
             >
               <span className="h-2 w-2 rounded-full bg-rose-400 -ml-1 shrink-0" />
               <span className="h-px flex-1 bg-rose-400/70" />
-              <span className="text-[9px] text-rose-300/90 tabular-nums pl-1.5 pr-1 bg-[#060f1c]">
+              <span className="text-[10px] text-rose-300/90 tabular-nums pl-1.5 pr-1 bg-[#060f1c]">
                 {fmtClock(nowMinutes)}
               </span>
             </div>
@@ -182,7 +182,7 @@ function BlockRow({
         <p className="text-[10px] font-medium truncate leading-tight">{block.label}</p>
       </div>
       {block.end - block.start >= 60 && (
-        <p className="text-[9px] opacity-55 tabular-nums leading-tight">
+        <p className="text-[10px] opacity-55 tabular-nums leading-tight">
           {fmtClock(block.start)}–{fmtClock(block.end)}
         </p>
       )}

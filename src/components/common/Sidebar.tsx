@@ -96,7 +96,7 @@ export function Sidebar() {
         </h1>
         <p className={cn(
           "text-xs mt-1 font-medium",
-          theme === 'dark' ? "text-cyan-200/50" : "text-slate-500"
+          theme === 'dark' ? "text-cyan-200/70" : "text-slate-500"
         )}>
           Productivity Suite
         </p>

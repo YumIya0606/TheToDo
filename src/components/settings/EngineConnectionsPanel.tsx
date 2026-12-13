@@ -154,9 +154,9 @@ export function EngineConnectionsPanel({ onRefresh }: { onRefresh: () => void })
 
         {dataDir && (
           <div className="rounded-lg bg-black/25 border border-white/8 px-2.5 py-2 space-y-1">
-            <p className="text-[9.5px] uppercase tracking-wider text-amber-200/40">Data folder</p>
+            <p className="text-[10px] uppercase tracking-wider text-amber-200/40">Data folder</p>
             <p className="text-[10.5px] text-amber-100/70 font-mono break-all">{dataDir}</p>
-            <p className="text-[9.5px] text-amber-200/40 pt-0.5">
+            <p className="text-[10px] text-amber-200/40 pt-0.5">
               Messages, database, Telegram session and the schedule all live here. One folder, so
               there is only ever one copy.
             </p>
@@ -273,27 +273,27 @@ export function EngineConnectionsPanel({ onRefresh }: { onRefresh: () => void })
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[12.5px] font-medium text-white">{c.name}</span>
                     {c.active && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-cyan-500/20 text-cyan-300">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] bg-cyan-500/20 text-cyan-300">
                         in use
                       </span>
                     )}
                     {c.kind === 'custom' && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-white/5 text-slate-400">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-slate-400">
                         custom
                       </span>
                     )}
                     {!c.requiresKey && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-emerald-500/15 text-emerald-300">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/15 text-emerald-300">
                         no key needed
                       </span>
                     )}
                     {c.requiresKey && c.keySummary.total === 0 && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/15 text-amber-300">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/15 text-amber-300">
                         needs a key
                       </span>
                     )}
                     {c.keySummary.total > 0 && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-white/5 text-slate-400">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-slate-400">
                         {c.keySummary.available}/{c.keySummary.total} keys
                       </span>
                     )}
@@ -336,16 +336,16 @@ export function EngineConnectionsPanel({ onRefresh }: { onRefresh: () => void })
                           <span className="font-mono text-[10px] text-slate-500">{k.masked}</span>
                           <span
                             className={cn(
-                              'px-1.5 py-0.5 rounded text-[9px] ring-1',
+                              'px-1.5 py-0.5 rounded text-[10px] ring-1',
                               KEY_STATUS[k.status]?.cls
                             )}
                           >
                             {KEY_STATUS[k.status]?.label}
                           </span>
                           {k.coolingDown && (
-                            <span className="text-[9px] text-amber-300/80">cooling down</span>
+                            <span className="text-[10px] text-amber-300/80">cooling down</span>
                           )}
-                          <span className="text-[9.5px] text-slate-600 ml-auto tabular-nums">
+                          <span className="text-[10px] text-slate-600 ml-auto tabular-nums">
                             {k.used} used · {k.ok} ok
                           </span>
                           <button
@@ -442,9 +442,9 @@ export function EngineConnectionsPanel({ onRefresh }: { onRefresh: () => void })
                               {m.id}
                             </span>
                             {(m.free === true || m.isFree) && (
-                              <span className="text-[9px] text-emerald-400">free</span>
+                              <span className="text-[10px] text-emerald-400">free</span>
                             )}
-                            {m.why && <span className="text-[9px] text-slate-600">{m.why}</span>}
+                            {m.why && <span className="text-[10px] text-slate-600">{m.why}</span>}
                           </button>
                         ))}
                       </div>

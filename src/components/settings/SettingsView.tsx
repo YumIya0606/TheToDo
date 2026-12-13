@@ -651,7 +651,7 @@ function AboutSection({ refreshKey }: { refreshKey: number }) {
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
-      <p className="text-[9.5px] uppercase tracking-wider text-slate-600">{label}</p>
+      <p className="text-[10px] uppercase tracking-wider text-slate-600">{label}</p>
       <p className="text-[12px] text-slate-300 mt-0.5 font-mono break-all">{value}</p>
     </div>
   );

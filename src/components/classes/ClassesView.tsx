@@ -489,13 +489,13 @@ function EventRow({
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-sm text-white font-medium truncate">{e.title}</span>
             {e.isFullSyllabus && (
-              <span className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
                 Full syllabus
               </span>
             )}
             <span
               className={cn(
-                'px-1.5 py-0.5 rounded text-[9px] font-medium border',
+                'px-1.5 py-0.5 rounded text-[10px] font-medium border',
                 STATUS_STYLE[e.status] ?? STATUS_STYLE.scheduled
               )}
             >
@@ -629,7 +629,7 @@ function StudyPlanList({ plan }: { plan: RadarBooster[] }) {
               {b.kind && b.kind !== 'unknown' && (
                 <span
                   className={cn(
-                    'px-1.5 py-0.5 rounded text-[9px] font-medium border',
+                    'px-1.5 py-0.5 rounded text-[10px] font-medium border',
                     b.kind === 'speed'
                       ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
                       : 'bg-violet-500/15 text-violet-300 border-violet-500/30'
@@ -639,13 +639,13 @@ function StudyPlanList({ plan }: { plan: RadarBooster[] }) {
                 </span>
               )}
               {b.tute && (
-                <span className="px-1.5 py-0.5 rounded text-[9px] bg-white/5 text-slate-400">
+                <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-slate-400">
                   {b.tute}
                 </span>
               )}
               {(b.questions?.length ?? 0) > 0 && (
                 <span
-                  className="px-1.5 py-0.5 rounded text-[9px] bg-white/5 text-slate-400"
+                  className="px-1.5 py-0.5 rounded text-[10px] bg-white/5 text-slate-400"
                   title={b.questions.join(', ')}
                 >
                   {b.questions.length} question{b.questions.length === 1 ? '' : 's'}:{' '}

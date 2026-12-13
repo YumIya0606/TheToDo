@@ -131,6 +131,19 @@ async function waitFor(cdp, expr, ms) {
   }
   await sleep(600);
 
+  /** What extends below the fold, and what it is. */
+  if (args.includes('--offscreen')) {
+    console.log(await cdp.eval(`(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('body *')) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom > 801 && r.height > 0) out.push(el.tagName + ' ' + Math.round(r.y) + '..' + Math.round(r.bottom) + ' h=' + Math.round(r.height) + ' ' + String(el.className).slice(0, 90));
+      }
+      return out.slice(0, 15).join('\\n');
+    })()`));
+    process.exit(0);
+  }
+
   const mode = has('html') ? 'html' : has('text') ? 'text' : has('box') ? 'box' : 'text';
   const many = has('all') ? '' : '[0]';
   const expr = `
@@ -147,7 +160,7 @@ async function waitFor(cdp, expr, ms) {
           box: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
           text: (el.innerText || '').slice(0, 60).replace(/\\s+/g, ' '),
           color: cs.color, bg: cs.backgroundColor, fs: cs.fontSize, lh: cs.lineHeight };
-      }).join('\\n---\\n');
+      }).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n---\n');
     })()
   `;
   console.log(await cdp.eval(expr));
