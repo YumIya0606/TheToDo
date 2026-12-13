@@ -155,6 +155,18 @@ async function waitFor(cdp, expr, ms) {
     process.exit(0);
   }
 
+  /** An arbitrary question about the screen, for geometry no selector describes. */
+  const evalArg = process.argv.find((a) => a.startsWith('--eval='));
+  if (evalArg) {
+    console.log(await cdp.eval(evalArg.slice('--eval='.length)));
+    process.exit(0);
+  }
+  if (args.includes('--eval-file')) {
+    const file = process.argv[process.argv.indexOf('--eval-file') + 1];
+    console.log(await cdp.eval(fs.readFileSync(file, 'utf8')));
+    process.exit(0);
+  }
+
   const mode = has('html') ? 'html' : has('text') ? 'text' : has('box') ? 'box' : 'text';
   const many = has('all') ? '' : '[0]';
   const expr = `

@@ -120,16 +120,19 @@ export function AutomationView() {
                 </div>
 
                 <div className="flex items-start gap-4 mb-4">
-                  <div className="p-3 rounded-xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/30">
+                  <div className="p-3 rounded-xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/30 shrink-0">
                     <Zap className="h-6 w-6 text-cyan-400" />
                   </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-white mb-1">{job.title}</h3>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-slate-800 text-slate-300 border border-slate-700 uppercase">
+                  {/* min-w-0 so a long title or a long path shrinks instead of
+                      pushing out of the card; a flex child will not shrink below
+                      its content width without it. */}
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold text-white mb-1 break-words pr-16">{job.title}</h3>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-slate-800 text-slate-300 border border-slate-700 uppercase shrink-0">
                         {job.executor}
                       </span>
-                      <span className="text-xs text-slate-500 truncate max-w-[150px]">{job.scriptPath}</span>
+                      <span className="text-xs text-slate-500 truncate">{job.scriptPath}</span>
                     </div>
                   </div>
                 </div>

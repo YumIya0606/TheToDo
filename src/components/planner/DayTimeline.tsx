@@ -125,7 +125,11 @@ export function DayTimeline({
           {isToday && nowMinutes > fromHour * 60 && nowMinutes < toHour * 60 && (
             <div
               className="absolute left-0 right-0 z-20 pointer-events-none flex items-center"
-              style={{ top: topPct(nowMinutes) }}
+              /* The unit matters: `topPct` returns a percentage number, and React
+                 writes a bare number as px. As px, 95.45 became 95px down a 374px
+                 column, so the live line sat at four in the morning while the badge
+                 beside it read 11:30. */
+              style={{ top: `${topPct(nowMinutes)}%` }}
             >
               <span className="h-2 w-2 rounded-full bg-rose-400 -ml-1 shrink-0" />
               <span className="h-px flex-1 bg-rose-400/70" />
@@ -267,12 +271,22 @@ function buildDay(
 
   const all = [...fixed].sort((a, b) => a.start - b.start);
 
-  // The hours worth drawing: the day's own span, padded by a little air, clamped to
-  // something a person can be awake for.
-  const earliest = all.length ? Math.min(...all.map((b) => b.start)) : 8 * 60;
-  const latest = all.length ? Math.max(...all.map((b) => b.end)) : 22 * 60;
-  const fromHour = Math.max(0, Math.floor(earliest / 60) - 1);
-  const toHour = Math.min(24, Math.ceil(latest / 60) + 1);
+  // The hours worth drawing: the day's own span, padded by a little air, and never
+  // less than a working day.
+  //
+  // A Sunday with one morning class and a sleep block used to end the drawing at
+  // noon, so the student's whole afternoon and evening were simply not there — the
+  // chart looked empty rather than early, and there was nowhere to see the study
+  // the plan was asking for. The floor is 08:00 to 20:00; anything scheduled
+  // outside it still stretches the window.
+  const DAY_FLOOR_MIN = 8 * 60;
+  const DAY_CEIL_MIN = 20 * 60;
+  const STUDY_FROM_MIN = 6 * 60;
+  const STUDY_TO_MIN = 23 * 60;
+  const earliest = all.length ? Math.min(...all.map((b) => b.start)) : DAY_FLOOR_MIN;
+  const latest = all.length ? Math.max(...all.map((b) => b.end)) : DAY_CEIL_MIN;
+  const fromHour = Math.max(0, Math.min(Math.floor(earliest / 60) - 1, DAY_FLOOR_MIN / 60));
+  const toHour = Math.min(24, Math.max(Math.ceil(latest / 60) + 1, DAY_CEIL_MIN / 60));
 
   // Gaps are the point. Everything not already committed is a candidate.
   const gaps: Array<{ start: number; end: number }> = [];
@@ -300,7 +314,17 @@ function buildDay(
   const study: Block[] = [];
   let studyTotal = 0;
 
-  for (const gap of gaps) {
+  /**
+   * A plan may only use waking hours.
+   *
+   * Gaps are every minute not already committed, which included the hour between
+   * midnight and the sleep block — so the day opened with a "Combined Maths
+   * 01:00–02:00" block flush against the top of the chart, and the plan counted
+   * it. Free time and study time are not the same thing.
+   */
+  for (const raw of gaps) {
+    const gap = { start: Math.max(raw.start, STUDY_FROM_MIN), end: Math.min(raw.end, STUDY_TO_MIN) };
+    if (gap.end - gap.start < MIN_STUDY_GAP) continue;
     let at = gap.start;
     while (at < gap.end - MIN_STUDY_GAP && queue.length) {
       const subject = queue[0];
