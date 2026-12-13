@@ -79,8 +79,12 @@ npm run tauri build                       # installer (cargo is already warm)
   rejects, so every view unmounts and you see a blank window. That is not a bug.
   `tools/probes/probe-ui.cjs` installs `window.__TAURI_INTERNALS__` before app
   code runs; reuse it.
-- **A Tauri window cannot be screenshotted from outside** (PrintWindow on WebView2
-  returns black). Hence the browser probes.
+- **A Tauri window cannot be screenshotted from outside.** PrintWindow on WebView2
+  returns black, or — worse — an image scaled by the display's DPR and then cropped
+  to the window's logical size, so at 125% the right edge of every screen looks
+  missing. That is the capture, not the layout. To look at the installed app, start
+  it with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9333"`
+  and use `tools/probes/installed.cjs` (CDP, real app, no stub).
 - **`useUIStore` is not persisted.** You cannot seed the current view; click the
   sidebar.
 - **The other stores ARE persisted** as `thetodo-<name>` keys. The exact keys:
@@ -108,14 +112,16 @@ npm run tauri build                       # installer (cargo is already warm)
 | `node tools/probes/audit-dom.cjs` | nothing off-screen, under 10px, below 4.5:1, unnamed, or overlapping. Exits non-zero. Run at both 1280x800 and 800x600 |
 | `node tools/probes/shots.cjs` | a PNG per view plus `_sheet.png`, one contact sheet of everything |
 | `node tools/probes/dom.cjs <view> <sel>` | the actual DOM/geometry of a screen |
+| `node tools/probes/installed.cjs --health` | the *installed* app: nothing overflows its window, plus `--zoom=1.3` and `--shot=<path>` |
 | `npx vitest run` | pure logic, 116 tests |
 | `npm run check:sync` | the two halves agree, plus performance and data-safety invariants |
 
 Judge screenshots with `look_at_image`. A `look_at_image` read is worth more than
 ten minutes of guessing from code.
 
-**Current state: audit-dom clean at both sizes, probe 6/6 + 10/10, 116 tests,
-112/112 invariants.**
+**Current state: audit-dom clean at 1280x800, 800x600, 1024x640 and at 130% and
+150% interface scale; probe 6/6 views + 10/10 flows; 125 tests; 112/112
+invariants; the installed build passes `installed.cjs --health`.
 
 ---
 
@@ -123,11 +129,20 @@ ten minutes of guessing from code.
 
 ```
 release/TheToDo_2.0.0_x64-setup.exe     NSIS installer
-release/README.txt                      what it is, what to set up first
+release/TheToDo_2.0.0_x64_en-US.msi     MSI
+release/README.txt                      what it is, what to set up first (tracked)
 ```
 
-`npm run tauri build` -> artefacts in `src-tauri/target/release/bundle/` -> copy
-the NSIS `-setup.exe` to `release/`. The exe is gitignored on purpose.
+```bash
+npm run tauri build
+cp src-tauri/target/release/bundle/nsis/TheToDo_2.0.0_x64-setup.exe    src-tauri/target/release/bundle/msi/TheToDo_2.0.0_x64_en-US.msi release/
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9333"    ./src-tauri/target/release/thetodo.exe &
+node tools/probes/installed.cjs --health      # must PASS
+node tools/probes/installed.cjs --shot=tools/shots/_installed.png
+```
+
+The installers are gitignored; `release/README.txt` is tracked. Cargo is warm, so
+a rebuild after a front-end change is about four minutes.
 
 ---
 
@@ -189,6 +204,23 @@ the NSIS `-setup.exe` to `release/`. The exe is gitignored on purpose.
 40. Class-imported tasks showed the class name twice; raw URLs showed as text.
 41. Dashboard was four counters and an empty half-window; a subtask checkbox
     called an empty `onChange`.
+42. Clearing the booster "fix count" field asked for zero episodes and deleted the
+    whole series; marking a range rewrote the length of already-watched episodes.
+43. Booster watch time double-counted across tick/untick and survived reset and
+    shrink. Episodes now carry what they credited and to which day.
+44. `useSchedule` threw on a `schedule.json` without `boosterPlan`, between
+    setting the data and clearing the loading flag, so Classes silently froze.
+45. "Up to date" was announced for a run that understood 4 of 10 messages.
+46. "Add to Planner" on an undated event built `days: [NaN]`.
+47. A per-channel fetch reported success when the engine was busy and had skipped it.
+48. **The interface scale clipped the right-hand column of every screen**: the shell
+    used `100vw`, which under `zoom` resolves unzoomed and is then zoomed again —
+    at 130% the app was ~380px wider than its window.
+49. Tag colour swatches shrank to 5px-wide targets at 150% scale (missing `shrink-0`).
+50. The overview counted six weeks of dead class work as "overdue", filling "what is
+    next" with "Join the Zoom session at 19:00 today" from September.
+51. The contact sheet was cropped by an estimated height, so the last row of
+    screenshots looked like screens with their bottoms cut off.
 
 ---
 
@@ -212,3 +244,8 @@ Newest last.
 - measured visual fixes (§7.33-41)
 - file system reorganised: `tools/` split by job, `session-1.md` to docs/history,
   `water-preview` out of `src/`, `telegram-creds` into `settings/`
+- booster ledger, Classes honesty, interface-scale fix (§7.42-51)
+- `tools/`: screenshot seed carries boosters and study history; `shots.cjs` emits a
+  full-height contact sheet; `audit-dom.cjs` takes `--zoom`
+- `tools/probes/installed.cjs` + `npm run check:installed`: verify the packaged app
+- `release/` holds the NSIS installer, the MSI and a README for the person installing

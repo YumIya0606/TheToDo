@@ -28,3 +28,6 @@ tools/.out/
 # that is rebuilt from the tag it was built at. release/README.txt says how.
 release/*.exe
 release/*.msi
+
+# The release notes are tracked; the installers beside them are not.
+!release/README.txt
