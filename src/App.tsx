@@ -127,6 +127,9 @@ const SCREEN_NAMES: Record<string, string> = {
   dashboard: 'Dashboard',
   planner: 'Study Planner',
   tasks: 'Tasks',
+  list: 'Task List',
+  kanban: 'Kanban',
+  matrix: 'Matrix',
   notes: 'Notes',
   diary: 'Diary',
   boosters: 'Boosters',
@@ -606,6 +609,9 @@ function App() {
                   key={name}
                   onClick={() => setSubject(name === selectedSubject ? null : name)}
                   disabled={isRunning}
+                  // Which subject a session is for is a state, so it has to be
+                  // announced as one — a colour change says nothing to a reader.
+                  aria-pressed={selectedSubject === name}
                   className={cn(
                     "flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium border transition-all",
                     selectedSubject === name

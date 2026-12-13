@@ -12,7 +12,8 @@
 
 /** Screens that can be reached by clicking the sidebar, plus Focus Mode. */
 const VIEWS = {
-  dashboard: { nav: 'Overview', ready: 'Dashboard' },
+  // The greeting is a time of day, so the streak line is what only this screen has.
+  dashboard: { nav: 'Overview', ready: 'days in a row' },
   list: { nav: 'List View', ready: 'From classes' },
   kanban: { nav: 'Kanban', ready: 'Kanban' },
   matrix: { nav: 'Matrix', ready: 'Matrix' },

@@ -91,6 +91,21 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
     setContent('');
   }, []);
 
+  /**
+   * Leave the writing screen, asking first if there is unsaved work.
+   *
+   * The Escape key asked only about *new* pieces, and the Back button never asked
+   * at all — so editing an existing piece and pressing Back threw the edit away
+   * without a word. Compared against what was loaded rather than against "is there
+   * any text", because reverting an edit to its original is not a loss.
+   */
+  const requestLeaveWriting = useCallback(() => {
+    const original = editing?.content ?? '';
+    const changed = content.trim() !== original.trim();
+    if (changed && !window.confirm('Discard these changes? They have not been saved.')) return;
+    leaveWriting();
+  }, [content, editing, leaveWriting]);
+
   const handleSave = useCallback(() => {
     if (!content.trim()) return;
     const data = {
@@ -119,14 +134,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
       if (e.key === 'Escape') {
         e.preventDefault();
         if (isWriting) {
-          if (content.trim() && !editing) {
-            // Never throw away unsaved words without saying so.
-            if (window.confirm('Discard this piece? It has not been saved.')) {
-              leaveWriting();
-            }
-          } else {
-            leaveWriting();
-          }
+          requestLeaveWriting();
         } else {
           setReading(null);
         }
@@ -139,7 +147,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [content, editing, handleSave, isWriting, leaveWriting, reading]);
+  }, [handleSave, isWriting, requestLeaveWriting, reading]);
 
   // Library shortcuts, only when nothing is open on top.
   useEffect(() => {
@@ -435,7 +443,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
             {/* Toolbar sits below the global hamburger, so Back is never hidden. */}
             <div className="flex items-center gap-2 px-6 pt-20 pb-3 z-10">
               <button
-                onClick={leaveWriting}
+                onClick={requestLeaveWriting}
                 title="Back to Library (Esc)"
                 className="h-9 px-4 flex-shrink-0 flex items-center gap-2 text-xs text-slate-400 hover:text-slate-100 border border-slate-800 hover:border-slate-600 rounded-full transition-all bg-black/60 backdrop-blur-md"
               >

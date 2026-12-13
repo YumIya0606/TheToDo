@@ -49,6 +49,9 @@ class Cdp {
         msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
       } else if (msg.method) {
         this.events.push(msg);
+        // A confirm nobody answers blocks the page, and every step after it fails
+        // for the wrong reason.
+        if (msg.method === 'Page.javascriptDialogOpening' && this.onDialog) this.onDialog(msg);
       }
     });
   }
@@ -121,7 +124,11 @@ async function connect(port) {
  * `expect` is unreliable: "Tasks" is also the sidebar's group label, so waiting for
  * it returns instantly and the view has not switched yet.
  */
-const VIEWS = {
+const { VIEWS: ALL_VIEWS, SEED_SCRIPT } = require('../lib/seed.cjs');
+
+/** Detailed expectations for the screens this probe has been taught; the rest get
+ *  the shared list's own "this text only appears here" marker. */
+const DETAILED = {
   settings: { nav: 'Settings', ready: 'Tuition channels',
     expect: [/Settings/, /Tuition channels/, /AI connections/, /Telegram account/, /Planner & study/, /Appearance/, /Notifications/, /Data & backup/, /About/] },
   planner: { nav: 'Planner', ready: 'Subject balance',
@@ -138,6 +145,13 @@ const VIEWS = {
     expect: [/SilentBoy/] },
   boosters: { nav: 'Boosters', ready: 'Boosters', expect: [] },
 };
+
+const VIEWS = { ...ALL_VIEWS, ...DETAILED };
+// Screens with no hand-written expectation still have to say something, and the
+// marker that proves the screen arrived is the right thing to ask for.
+for (const [name, view] of Object.entries(VIEWS)) {
+  if (!view.expect) view.expect = [new RegExp(view.ready, 'i')];
+}
 
 /** Poll a page-side condition until it holds, so a slow mount is not a failure. */
 async function waitFor(cdp, expression, timeoutMs, what) {
@@ -159,10 +173,17 @@ async function waitFor(cdp, expression, timeoutMs, what) {
     console.error('Edge not found; cannot drive the UI.');
     process.exit(2);
   }
-  const wanted = process.argv.slice(2).filter((a) => a in VIEWS);
-  const names = wanted.length
-    ? wanted
-    : ['settings', 'planner', 'list', 'classes', 'tags', 'silentboy'];
+  const requested = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+  const unknown = requested.filter((a) => !(a in VIEWS));
+  if (unknown.length) {
+    // Silently falling back to the default set meant a typo ran six screens and
+    // passed, which reads exactly like the screen you asked for being fine.
+    console.error(
+      `Unknown view: ${unknown.join(', ')}. Known views: ${Object.keys(VIEWS).join(', ')}`
+    );
+    process.exit(2);
+  }
+  const names = requested.length ? requested : Object.keys(VIEWS);
 
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'thetodo-probe-'));
   const edge = spawn(EDGE, [
@@ -189,41 +210,11 @@ async function waitFor(cdp, expression, timeoutMs, what) {
   // clicking rather than by seeding.
   await cdp.send('Page.navigate', { url: URL });
   await sleep(1800);
-  await cdp.eval(`
-    localStorage.setItem('thetodo-planner-storage', ${JSON.stringify(
-      JSON.stringify({
-        state: {
-          commitments: [
-            { id: 'a', label: 'Sleep', startTime: '02:00', endTime: '08:00', days: [0,1,2,3,4,5,6] },
-            { id: 'b', label: 'Physics Theory Class', startTime: '15:00', endTime: '19:00', days: [4], subject: 'AL Physics' },
-            { id: 'c', label: 'Applied Paper Class', startTime: '20:30', endTime: '22:30', days: [4], subject: 'Combined Maths' },
-          ],
-          reminders: [], enabledSubjects: ['Combined Maths','AL Physics','AL Chemistry','General English'],
-          weakSubjects: ['AL Physics'], studyRatio: 0.8, onboarded: true,
-        },
-        version: 0,
-      })
-    )});
-    localStorage.setItem('thetodo-task-storage', ${JSON.stringify(
-      JSON.stringify({
-        state: {
-          tasks: [
-            { id: 't1', title: 'Attempt Paper 02', status: 'todo', priority: 'high',
-              category: 'AL Physics', tags: ['class','paper'], origin: 'class',
-              relatedClass: '2027 Physics Paper 02', autoSource: 'physics|paper|paper 02|full',
-              dueDate: '2026-10-03', completedSubtasks: 0, totalSubtasks: 0,
-              createdAt: '', updatedAt: '', description: 'Attempt all questions.' },
-            { id: 't2', title: 'Revise oscillations notes', status: 'todo', priority: 'medium',
-              category: 'AL Physics', tags: ['own'], origin: 'manual',
-              completedSubtasks: 0, totalSubtasks: 0, createdAt: '', updatedAt: '' },
-          ],
-          scope: 'all', groupByDue: true,
-        },
-        version: 0,
-      })
-    )});
-    'seeded'
-  `);
+  // The shared seed, not a private two-store copy: the copy drifted from the real
+  // store shapes and left most screens empty, which is why only seven of them were
+  // ever driven.
+  await cdp.eval(SEED_SCRIPT + '\n"seeded"');
+
 
   for (const name of names) {
     const view = VIEWS[name];
@@ -243,14 +234,18 @@ async function waitFor(cdp, expression, timeoutMs, what) {
       'a freshly loaded app shell'
     );
 
-    // Click the sidebar entry, which is the only way the view changes.
+    // Click the sidebar entry, which is the only way the view changes. Focus Mode
+    // is not a sidebar entry, so it is reached by its own title.
     const clicked = await cdp.eval(`
       (() => {
-        const want = ${JSON.stringify(view.nav)};
+        const want = ${JSON.stringify(view.nav ?? '')};
+        const focusMode = ${view.focus ? 'true' : 'false'};
         const nodes = [...document.querySelectorAll('button, a')];
         const label = (b) => (b.getAttribute('aria-label') || b.textContent || '').trim();
-        const hit = nodes.find((b) => label(b).toLowerCase() === want.toLowerCase())
-          || nodes.find((b) => label(b).toLowerCase().includes(want.toLowerCase()));
+        const hit = focusMode
+          ? nodes.find((b) => (b.getAttribute('title') || '') === 'Focus Mode')
+          : nodes.find((b) => label(b).toLowerCase() === want.toLowerCase())
+            || nodes.find((b) => label(b).toLowerCase().includes(want.toLowerCase()));
         if (!hit) return { ok: false, labels: nodes.map(label).slice(0, 30) };
         const matched = hit.outerHTML.slice(0, 180);
         hit.click();
@@ -283,11 +278,11 @@ async function waitFor(cdp, expression, timeoutMs, what) {
       "document.querySelector('[data-view]')?.getAttribute('data-view') ?? 'unknown'"
     );
     const missing = !clicked.ok
-      ? [`could not click "${view.nav}" — buttons on screen: ${clicked.labels.join(' | ')}`]
+      ? [`could not click "${view.nav ?? 'Focus Mode'}" — buttons on screen: ${clicked.labels.join(' | ')}`]
       : view.expect.filter((re) => !new RegExp(re.source, 'i').test(text)).map(String);
     if (clicked.ok && !arrived) {
       missing.push(
-        `the ${view.nav} view never appeared after clicking. view trace: ${trace.join(' -> ')}. Clicked: ${clicked.matched}`
+        `the ${view.nav ?? 'Focus Mode'} view never appeared after clicking. view trace: ${trace.join(' -> ')}. Clicked: ${clicked.matched}`
       );
     }
     const exceptions = cdp.events
@@ -300,7 +295,7 @@ async function waitFor(cdp, expression, timeoutMs, what) {
 
     report.push({
       view: name,
-      ok: missing.length === 0 && errors.length === 0 && exceptions.length === 0,
+      ok: freshDoc && missing.length === 0 && errors.length === 0 && exceptions.length === 0,
       missing,
       freshDoc,
       view: onScreen,
@@ -374,7 +369,14 @@ async function waitFor(cdp, expression, timeoutMs, what) {
   // browser prompt, and if the handler is not in place first the dialog blocks the
   // page and the Escape that follows silently does nothing — which looks exactly
   // like a broken exit and is not.
-  await cdp.send('Page.setJavaScriptDialogOpeningHandler', { action: 'accept' }).catch(() => {});
+  // A real dialog handler. `setJavaScriptDialogOpeningHandler` is a Puppeteer
+  // convenience that does not exist in the protocol, so the call was rejected and
+  // silently swallowed — leaving a `window.confirm` free to block the page and make
+  // the escape that follows look broken.
+  cdp.onDialog = () => {
+    cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+  };
+  await cdp.send('Page.enable');
 
   await clickText('New Piece');
   /**
@@ -556,6 +558,9 @@ async function waitFor(cdp, expression, timeoutMs, what) {
     cdp.eval(`(() => {
       const b = [...document.querySelectorAll('button')].find((x) => (x.textContent || '').trim() === ${JSON.stringify(text)});
       if (!b) return false;
+      // The chip toggles: pressing the one already chosen clears the selection and
+      // the Start button becomes "Choose a subject first". Only choose if unchosen.
+      if (b.getAttribute('aria-pressed') === 'true') return true;
       b.click();
       return true;
     })()`);
@@ -696,5 +701,8 @@ async function waitFor(cdp, expression, timeoutMs, what) {
     /* the OS will clear %TEMP% anyway */
   }
 
-  process.exit(failed ? 1 : 0);
+  // Both halves decide the exit code. It used to be the views alone, so the whole
+  // SilentBoy / palette / timer round trip could print FAIL while the process
+  // exited 0 — and `npm run check:all` chained on that exit code.
+  process.exit(failed || flowFailed ? 1 : 0);
 })();
