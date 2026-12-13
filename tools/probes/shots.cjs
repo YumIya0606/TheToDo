@@ -17,16 +17,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..', '..');
-const probeSource = fs.readFileSync(path.join(__dirname, 'probe-ui.cjs'), 'utf8');
-
-/** The stub is defined inside probe-ui.cjs; lift it out rather than duplicate it. */
-const STUB_MATCH = probeSource.match(/const STUB = `([\s\S]*?)`;\n/);
-if (!STUB_MATCH) {
-  console.error('Could not find the Tauri stub in tools/probe-ui.cjs');
-  process.exit(2);
-}
-// eslint-disable-next-line no-eval
-const STUB = eval('`' + STUB_MATCH[1] + '`');
+/** The shared stand-in for Tauri — see tools/lib/tauri-stub.cjs. */
+const { STUB } = require('../lib/tauri-stub.cjs');
 
 const { VIEWS, SEED_SCRIPT } = require('../lib/seed.cjs');
 

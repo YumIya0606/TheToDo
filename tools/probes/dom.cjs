@@ -19,11 +19,10 @@ const os = require('node:os');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..', '..');
-const probeSource = fs.readFileSync(path.join(__dirname, 'probe-ui.cjs'), 'utf8');
-const STUB_MATCH = probeSource.match(/const STUB = `([\s\S]*?)`;\n/);
-if (!STUB_MATCH) throw new Error('no stub in probe-ui.cjs');
-// eslint-disable-next-line no-eval
-const STUB = eval('`' + STUB_MATCH[1] + '`');
+// The shared stand-in for Tauri. Lifting it out of probe-ui.cjs looked simpler and
+// was wrong: that file's template literal holds multi-line interpolations, so its
+// source text and the string it produces are not the same thing.
+const { STUB } = require('../lib/tauri-stub.cjs');
 
 const { VIEWS, SEED_SCRIPT } = require('../lib/seed.cjs');
 

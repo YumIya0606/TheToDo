@@ -17,9 +17,10 @@ const os = require('node:os');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..', '..');
-const STUB = eval(
-  '`' + fs.readFileSync(path.join(__dirname, 'probe-ui.cjs'), 'utf8').match(/const STUB = `([\s\S]*?)`;\n/)[1] + '`'
-);
+// One copy of the stand-in for Tauri, shared with the probes. Reading it out of
+// another file's template literal cannot work: that literal contains multi-line
+// interpolations, so its source text is not the string it produces.
+const { STUB } = require('../lib/tauri-stub.cjs');
 const { VIEWS, SEED_SCRIPT } = require('../lib/seed.cjs');
 
 const EDGE = [

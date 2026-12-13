@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "check:sync": "node tools/checks/check-sync.mjs",
     "check:ui": "node tools/probes/probe-ui.cjs",
+    "check:cold": "node tools/checks/check-cold-start.cjs",
     "check:store": "node tools/checks/check-store.mjs",
     "check:prune": "node tools/checks/check-prune.mjs",
     "check:installed": "node tools/probes/installed.cjs --health && node tools/probes/installed.cjs --zoom=1.3",
@@ -27,7 +28,7 @@
     "engine:verify": "tsx engine/tools/test-pipeline.ts",
     "check:sinhala": "tsx engine/tools/check-sinhala.ts",
     "check:encoding": "node engine/tools/fix-encoding.mjs .",
-    "check:all": "npm run check:sync && npm run check:sinhala && npm test && npm run check:ui && npm run check:zoom && npm run check:prune && npm run check:store"
+    "check:all": "npm run check:sync && npm run check:sinhala && npm test && npm run check:ui && npm run check:zoom && npm run check:prune && npm run check:store && npm run check:cold"
   },
   "dependencies": {
     "@codemirror/lang-python": "^6.2.1",
