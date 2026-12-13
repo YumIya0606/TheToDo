@@ -3,26 +3,27 @@ import { Terminal, Plus, Trash2, Zap, Pencil, Loader2, Play } from 'lucide-react
 import { useAutomationStore } from '@/stores/automationStore';
 import { useUIStore } from '@/stores/uiStore';
 import { PageHeader } from '@/components/common/PageHeader';
-import { showInAppToast } from '@/components/common/InAppToast';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export function AutomationView() {
   const { jobs, deleteJob, runJob } = useAutomationStore();
   const { openAutomationModal } = useUIStore();
   const [runningId, setRunningId] = useState<string | null>(null);
+  // Deleting a job cannot be undone and the trash icon sits right next to the
+  // edit pencil, so one stray click used to lose the job silently. Two steps,
+  // in place, with no dialog to dismiss.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
+  /**
+   * The store already reports the outcome, with the exit code and the last line of
+   * the script's own output — which is the only thing that says *why* it failed.
+   * This screen used to add a second toast on top saying "Launched", which was both
+   * a duplicate and a lie: the command waits for the script to finish now.
+   */
   const handleRun = async (id: string) => {
-    const job = jobs.find((j) => j.id === id);
-    if (!job) return;
-
     setRunningId(id);
     try {
-      const ok = await runJob(id);
-      if (ok) {
-        showInAppToast(`🚀 Launched: ${job.title}`);
-      } else {
-        showInAppToast(`⚠️ Failed to launch: ${job.title}`);
-      }
+      await runJob(id);
     } finally {
       setRunningId(null);
     }
@@ -77,21 +78,45 @@ export function AutomationView() {
                 exit={{ opacity: 0, scale: 0.9 }}
                 className="group relative bg-[#0f2442]/60 backdrop-blur-md border border-cyan-900/30 rounded-2xl p-6 hover:border-cyan-500/50 hover:shadow-[0_0_30px_-10px_rgba(6,182,212,0.3)] transition-all duration-300 overflow-hidden"
               >
-                <div className="absolute top-0 right-0 p-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                {/* Hover alone hid these from anyone tabbing through the page, and
+                    from a touchscreen, where there is no hover at all. */}
+                <div className="absolute top-0 right-0 p-4 flex gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity">
                   <button
                     onClick={() => openAutomationModal(job.id)}
                     title="Edit job"
+                    aria-label={`Edit ${job.title}`}
                     className="p-2 rounded-lg bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 transition-colors"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
-                  <button
-                    onClick={() => deleteJob(job.id)}
-                    title="Delete job"
-                    className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {confirmDelete === job.id ? (
+                    <span className="flex items-center gap-1">
+                      <button
+                        onClick={() => {
+                          deleteJob(job.id);
+                          setConfirmDelete(null);
+                        }}
+                        className="px-2.5 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors"
+                      >
+                        Delete
+                      </button>
+                      <button
+                        onClick={() => setConfirmDelete(null)}
+                        className="px-2 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs hover:bg-slate-700 transition-colors"
+                      >
+                        Keep
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmDelete(job.id)}
+                      title="Delete job"
+                      aria-label={`Delete ${job.title}`}
+                      className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-start gap-4 mb-4">
@@ -125,7 +150,7 @@ export function AutomationView() {
                   ) : (
                     <Play className="h-4 w-4 fill-current" />
                   )}
-                  {runningId === job.id ? 'Launching…' : 'Launch 🚀'}
+                  {runningId === job.id ? 'Running…' : 'Run now'}
                 </button>
               </motion.div>
             ))}

@@ -49,6 +49,20 @@ const SEED = {
     version: 0,
   },
 
+  'thetodo-automation-jobs': {
+    state: {
+      jobs: [
+        { id: 'j1', title: 'Rebuild the reading engine', executor: 'cmd',
+          scriptPath: 'D:/PROJECTS/TheToDo/TheToDo/build.cmd', command: 'cmd',
+          args: '/c knock --topic=_photon', createdAt: '2026-12-01T09:00:00.000Z' },
+        { id: 'j2', title: 'Back up the class database', executor: 'powershell',
+          scriptPath: 'C:/Users/Yum!Ya/Scripts/backup.ps1', command: 'powershell',
+          args: '-Compress -Keep 7', createdAt: '2026-12-05T09:00:00.000Z' },
+      ],
+    },
+    version: 0,
+  },
+
   'thetodo-task-storage': {
     state: {
       tasks: [
