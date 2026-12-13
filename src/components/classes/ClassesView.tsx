@@ -92,21 +92,32 @@ export function ClassesView({
 
   const doRefresh = useCallback(async () => {
     setRefreshing(true);
-    await refresh();
-    setRefreshing(false);
+    try {
+      await refresh();
+    } catch (err) {
+      setError(`Could not read the schedule: ${(err as Error)?.message ?? String(err)}`);
+    } finally {
+      // Cleanup on the way out, not on the happy path. A single rejection used to
+      // leave the button disabled and reading "Reading…" for the life of the
+      // screen, with nothing said about why.
+      setRefreshing(false);
+    }
   }, [refresh]);
 
   const today = todayISO();
 
-  /** Class work whose date has passed and which was never ticked off. */
+  /**
+   * Class work whose date has passed.
+   *
+   * Counted with the same rule the clear action uses. It used to count only the
+   * *unticked* ones while the action removed every past-dated class task — so the
+   * banner promised "3 still unticked" and the click also deleted the paper the
+   * student had finished yesterday.
+   */
   const staleCount = useMemo(
     () =>
       tasks.filter(
-        (t) =>
-          t.origin === 'class' &&
-          t.status !== 'completed' &&
-          Boolean(t.dueDate) &&
-          (t.dueDate as string) < today
+        (t) => t.origin === 'class' && Boolean(t.dueDate) && (t.dueDate as string) < today
       ).length,
     [tasks, today]
   );
@@ -142,7 +153,10 @@ export function ClassesView({
   }, [commitments]);
 
   const addToPlanner = (e: RadarEvent) => {
-    if (!e.startTime || !e.endTime) return;
+    // A date is required: `new Date('nullT00:00:00').getDay()` is NaN, which made a
+    // commitment that no weekday ever matched — invisible on the timetable and
+    // blocking the real class from being added later.
+    if (!e.date || !e.startTime || !e.endTime) return;
     const label = e.title;
     addCommitment({
       label,
@@ -226,8 +240,8 @@ export function ClassesView({
         {staleCount > 0 && (
           <div className="flex flex-wrap items-center gap-2.5 rounded-lg bg-white/[0.02] border border-white/8 px-3 py-2">
             <p className="text-[11.5px] text-slate-400 min-w-0 flex-1">
-              {staleCount} class task{staleCount === 1 ? '' : 's'} from before this week, still
-              unticked.
+              {staleCount} class task{staleCount === 1 ? '' : 's'} from before today, ticked or
+              not.
             </p>
             <button
               onClick={() => {

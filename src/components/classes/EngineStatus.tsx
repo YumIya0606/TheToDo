@@ -140,9 +140,23 @@ export function EngineStatus({
     announced.current = true;
     wasRunning.current = false;
 
+    /**
+     * Say what actually happened.
+     *
+     * This used to fall straight to "your classes and study plan are up to date"
+     * whenever `problem` was null, which it is whenever *some* messages were read.
+     * A run that understood 4 of 10 and failed 6 therefore announced that
+     * everything was current — in the panel and in the OS notification — while six
+     * messages, and whatever classes they contained, were still unread.
+     */
+    const unread = progress.failed + progress.rateLimited + progress.remaining;
     const summary = progress.problem
       ? `Stopped early: ${progress.problem}`
-      : `Read ${progress.ok} of ${progress.total} messages. Your classes and study plan are up to date.`;
+      : unread > 0
+        ? `Read ${progress.ok} of ${progress.total} messages — ${unread} still to read${
+            progress.rateLimited > 0 ? ' (the connection was rate limited)' : ''
+          }. Press Understand again to carry on.`
+        : `Read ${progress.ok} of ${progress.total} messages. Your classes and study plan are up to date.`;
     setNote(summary);
     onFinished?.();
     void notify('TheToDo — reading engine', summary);

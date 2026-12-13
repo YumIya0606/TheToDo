@@ -147,7 +147,13 @@ export function ChannelsPanel({
     setBusy(`s${c.id}`);
     setMsg(null);
     try {
-      await engine.sync(c.username);
+      const r = (await engine.sync(c.username)) as { busy?: boolean } | undefined;
+      if (r?.busy) {
+        // The engine is already reading. Saying "fetched" here would be a lie the
+        // student cannot detect, because the schedule looks the same either way.
+        setMsg({ tone: 'bad', text: 'The engine is already reading. Nothing was started — wait for it to finish.' });
+        return;
+      }
       await load();
       onChanged();
       setMsg({ tone: 'ok', text: `@${c.username} fetched. Use Understand to turn it into classes and tasks.` });
@@ -203,7 +209,11 @@ export function ChannelsPanel({
             setBusy('all');
             setMsg(null);
             try {
-              await engine.sync();
+              const r = (await engine.sync()) as { busy?: boolean } | undefined;
+              if (r?.busy) {
+                setMsg({ tone: 'bad', text: 'The engine is already reading. Nothing was started — wait for it to finish.' });
+                return;
+              }
               await load();
               onChanged();
               setMsg({ tone: 'ok', text: 'Fetched every enabled channel.' });

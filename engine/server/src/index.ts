@@ -806,6 +806,16 @@ app.get("/api/dashboard", (_req, res) => {
 /* -------------------------------------------------------------------- sync */
 
 app.post("/api/sync", async (req, res) => {
+  // Say so when the request cannot be honoured.
+  //
+  // `/api/sync` used to answer `{started:true}` unconditionally, and `syncAll`
+  // returns immediately if a run is already going — so the app printed "@channel
+  // fetched" for a fetch that never happened, and refreshed the same schedule it
+  // already had. `/api/analyze` has answered `alreadyRunning` for a while; this is
+  // the same courtesy.
+  if (isSyncRunning()) {
+    return res.json({ ok: false, busy: true, started: false });
+  }
   const days = req.body?.backfillDays ? Number(req.body.backfillDays) : undefined;
   const only = req.body?.only ? String(req.body.only) : undefined;
   // Syncing fetches. Understanding messages is a separate, deliberately manual

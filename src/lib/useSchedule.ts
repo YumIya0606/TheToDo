@@ -52,22 +52,39 @@ export function useScheduleFeed(onRead?: (data: ScheduleExport) => void): Schedu
   const onReadRef = useRef(onRead);
   onReadRef.current = onRead;
 
+  /**
+   * Read the export.
+   *
+   * Everything after `setLoading(true)` runs inside try/finally now. A schedule
+   * written by an older build, or edited by hand, can have `events` and no
+   * `boosterPlan`; `applyPointer` then threw on `[...undefined]`, and the throw
+   * landed between `setData` and `setLoading(false)` — so the spinner never
+   * stopped, no error was shown, and the caller's `await` rejected into nothing.
+   * The screen simply stopped updating, which looks like a dead app.
+   */
   const read = useCallback(
     async (force: boolean) => {
       setLoading(true);
-      const r = await loadSchedule(force);
-      setPath(r.path);
-      if (r.ok && r.data) {
-        setData(r.data);
-        setError(null);
-        applyPointer(r.data.boosterPlan);
-        onReadRef.current?.(r.data);
-      } else {
-        setData(null);
-        setError(r.error);
+      try {
+        const r = await loadSchedule(force);
+        setPath(r.path);
+        if (r.ok && r.data) {
+          setData(r.data);
+          setError(null);
+          // An older file may not carry a study plan at all. That is a missing
+          // feature, not a broken read.
+          applyPointer(Array.isArray(r.data.boosterPlan) ? r.data.boosterPlan : []);
+          onReadRef.current?.(r.data);
+        } else {
+          setData(null);
+          setError(r.error);
+        }
+      } catch (err) {
+        setError(`Could not read the schedule: ${(err as Error)?.message ?? String(err)}`);
+      } finally {
+        setLastChecked(Date.now());
+        setLoading(false);
       }
-      setLastChecked(Date.now());
-      setLoading(false);
     },
     [applyPointer]
   );
