@@ -108,11 +108,19 @@ async function readAgain(
   // which is why verification was being skipped.
   let provider: LlmProvider;
 
+  // Remember which pool row this call actually used. The error path below used to
+  // call `pick()` a second time to find out, but `pick()` is not a read: it bumps
+  // used_count, reorders the LRU and hands back the *next* key. So a failed
+  // verification was charged to a healthy key, parking it as rate-limited because a
+  // different key was throttled.
+  let keyRowId: number | null = null;
+
   if (id.startsWith("custom:")) {
     const cp = getCustomProvider(Number(id.slice("custom:".length)));
     if (!cp) return { skipped: true, reason: "That endpoint no longer exists." };
     const ns = poolKey(cp.id);
     const pooled = pick(ns);
+    keyRowId = pooled?.id ?? null;
     apiKey = pooled?.key ?? cp.apiKey ?? undefined;
     model = cfg.model || cp.model || undefined;
     provider = new CustomProviderAdapter(
@@ -131,6 +139,7 @@ async function readAgain(
     }
     if (provider.requiresKey) {
       const pooled = pick(id);
+      keyRowId = pooled?.id ?? null;
       apiKey = pooled?.key;
     }
     model = cfg.model || provider.defaultModel;
@@ -188,9 +197,8 @@ async function readAgain(
     }
   } catch (err) {
     const message = (err as Error).message;
-    if (apiKey) {
-      const pooled = pick(id);
-      if (pooled) report(pooled.id, classify(message), message);
+    if (keyRowId !== null) {
+      report(keyRowId, classify(message), message);
     }
     return { skipped: true, reason: message.slice(0, 200) };
   }

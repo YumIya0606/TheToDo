@@ -72,6 +72,24 @@
     overflow: hidden;
   }
 
+  /**
+   * The two "quiet" greys, raised so quiet is still readable.
+   *
+   * `text-slate-500` is the app's secondary-text token and it is on every screen.
+   * Against the midnight-blue background it measured 3.69:1, and `text-slate-600`
+   * — used for hints, counts and section descriptors — measured 2.32:1. Both are
+   * below the 4.5:1 the WCAG AA asks of body text, so the part of the interface
+   * that tells you *what* and *when* was the hardest part to read.
+   *
+   * Raised here rather than at 600 call sites, and scoped to the dark theme,
+   * because in the light theme both greys sit on white where the originals are
+   * already fine. New values measure 5.6:1 and 4.8:1 on #0a192f.
+   */
+  body:not(.light-mode) {
+    --color-slate-500: #8b98ac;
+    --color-slate-600: #7d8a9e;
+  }
+
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "rlig" 1, "calt" 1;

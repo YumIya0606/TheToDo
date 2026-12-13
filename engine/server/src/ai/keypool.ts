@@ -146,6 +146,11 @@ export function updateKey(
   if (patch.key !== undefined) {
     sets.push("key_value = @key");
     params.key = patch.key.trim();
+    // A replaced key is a new credential. Carrying the old verdict over means the
+    // corrected key would keep the 'invalid' status (and, since that now parks it
+    // out of rotation, would never be tried again) — the one thing a student
+    // cannot recover from without toggling the switch they do not know about.
+    sets.push("status = 'unknown'", "disabled_until = 0", "last_error = NULL");
   }
   if (patch.enabled === true) {
     sets.push("status = 'unknown'", "disabled_until = 0", "last_error = NULL");
@@ -173,8 +178,12 @@ export function pick(provider: string): PooledKey | null {
   const now = Date.now();
   const row = db
     .prepare(
+      // `status <> 'invalid'` is the important clause. A rejected key was marked
+      // invalid but left enabled with no cooldown, so the filter let it through —
+      // every message paid one wasted request, for ever, and the pool never
+      // reported itself exhausted because `availableCount` used the same filter.
       `SELECT * FROM api_keys
-       WHERE provider = ? AND enabled = 1 AND disabled_until <= ?
+       WHERE provider = ? AND enabled = 1 AND disabled_until <= ? AND status <> 'invalid'
        ORDER BY (used_count = 0) DESC, last_used_at ASC, id ASC
        LIMIT 1`,
     )
@@ -191,7 +200,7 @@ export function pick(provider: string): PooledKey | null {
 export function availableCount(provider: string): number {
   const row = db
     .prepare(
-      "SELECT COUNT(*) n FROM api_keys WHERE provider = ? AND enabled = 1 AND disabled_until <= ?",
+      "SELECT COUNT(*) n FROM api_keys WHERE provider = ? AND enabled = 1 AND disabled_until <= ? AND status <> 'invalid'",
     )
     .get(provider, Date.now()) as { n: number };
   return row.n;
@@ -234,9 +243,14 @@ export function report(id: number, outcome: Outcome, message = ""): void {
 
   if (outcome === "auth") {
     // A rejected key does not recover by waiting; take it out of rotation.
+    // Ceiling-set the cooldown as well, so that every query which already filters
+    // on `disabled_until` also skips it — belt and braces with the `status`
+    // predicate in `pick`/`availableCount`, because an invalid key that still
+    // looks available is the one bug the student cannot see and cannot fix.
     db.prepare(
-      `UPDATE api_keys SET fail_count = ?, status = 'invalid', last_error = ? WHERE id = ?`,
-    ).run(fails, message.slice(0, 300), id);
+      `UPDATE api_keys SET fail_count = ?, status = 'invalid', disabled_until = ?,
+        last_error = ? WHERE id = ?`,
+    ).run(fails, Number.MAX_SAFE_INTEGER, message.slice(0, 300), id);
     return;
   }
 

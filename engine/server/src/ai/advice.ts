@@ -77,7 +77,10 @@ const ADVICE: Array<{ test: RegExp; build: () => ProviderAdvice }> = [
     }),
   },
   {
-    test: /\b402\b|payment required|insufficient_quota|out of credit/i,
+    // Only the quota wording is left in this test. Every other alternative it used
+    // to list was already matched by the first rule above, so those branches could
+    // never run: `advise()` returns the first match, and this entry sits below it.
+    test: /insufficient_quota/i,
     build: () => ({
       headline: "This provider needs credit",
       detail:

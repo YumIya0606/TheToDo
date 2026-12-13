@@ -233,6 +233,22 @@ describe('clearing past class work', () => {
     expect(useTaskStore.getState().tasks.map((t) => t.id)).toEqual(['mine']);
   });
 
+  it('keeps class work finished today, and counts what it removes', () => {
+    // The cut-off is about *past* work. Work finished today is not past, and the
+    // button that calls this counts only unticked items, so deleting a ticked one
+    // would remove something the label never mentioned.
+    reset();
+    useTaskStore.setState({
+      tasks: [
+        task({ id: 'today', origin: 'class', dueDate: '2026-10-02', status: 'completed' }),
+        task({ id: 'old', origin: 'class', dueDate: '2026-09-01', status: 'completed' }),
+      ],
+    });
+    const n = useTaskStore.getState().clearStaleClassWork('2026-10-02');
+    expect(n).toBe(1);
+    expect(useTaskStore.getState().tasks.map((t) => t.id)).toEqual(['today']);
+  });
+
   it('keeps undated class work, because a recording to watch has no deadline', () => {
     reset();
     useTaskStore.setState({

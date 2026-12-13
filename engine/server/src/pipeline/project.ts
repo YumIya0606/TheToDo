@@ -134,9 +134,11 @@ export function projectAll(): ProjectionStats {
     }
 
     /* ------------------------------------------------------------- links */
-    if (r.event_id) {
-      db.prepare("UPDATE links SET event_id = ? WHERE message_id = ?").run(r.event_id, r.message_id);
-    }
+    // A link reaches its event through `attachLinksToEvents()` at the end of this
+    // pass. There used to be an `if (r.event_id)` block here that looked like it did
+    // that per message — but `analysis` has no `event_id` column, so it read
+    // `undefined` and never ran. Dead code is worse than no code: it reads as a
+    // guarantee and provides nothing.
     const linkCount = (
       db.prepare("SELECT COUNT(*) AS n FROM links WHERE message_id = ?").get(r.message_id) as {
         n: number;

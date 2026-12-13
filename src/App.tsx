@@ -412,10 +412,6 @@ function App() {
     ensurePermission();
   }, []);
 
-  // Notification Engine
-  <DueWatcher />
-
-
   // Focus timer ticking — drives countdown and auto-completes sessions
   useEffect(() => {
     if (!isRunning) return;
@@ -673,6 +669,9 @@ function App() {
       )}
 
       <AutoBackup />
+      {/* Reminders. Written as a bare `<DueWatcher />` expression in the component
+          body, never mounted, so no task or study reminder had ever fired. */}
+      <DueWatcher />
       <InAppToastHost />
       <CommandPalette />
       <TaskModal />

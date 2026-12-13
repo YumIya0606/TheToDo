@@ -67,6 +67,18 @@ function emit(): void {
   listeners.emit("progress", { ...progress });
 }
 
+/**
+ * Push the current progress to whoever is watching.
+ *
+ * Exported for the routes in index.ts, which start a run in the background and
+ * must be able to say what happened when it dies. `onProgress` only *registers* a
+ * listener, so it cannot be used for this and a caller that tried would silently
+ * notify nobody.
+ */
+export function emitProgress(): void {
+  emit();
+}
+
 function logSync(
   channelId: number | null,
   started: number,
@@ -129,6 +141,15 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
   progress.notes = [];
   progress.phase = "fetching";
   emit();
+
+  // Everything after this point runs inside a try/finally.
+  //
+  // Without it, one throw — a locked database at the projecting step is the easy
+  // one — left `progress.running` true for the life of the process. Every later
+  // sync then returned instantly at the guard above and every later analyse
+  // answered "already running", so the only way out was restarting the engine.
+  // A flag that says "busy" must not be able to outlive the work it describes.
+  try {
 
   const channels = channelsNeedingSync().filter(
     (c) => (!opts.only || c.username.toLowerCase() === opts.only.toLowerCase()) && c.enabled,
@@ -248,12 +269,14 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
     emit();
   }
 
-  progress.running = false;
-  progress.channel = null;
-  progress.phase = "idle";
-  progress.finishedAt = Date.now();
-  emit();
   return { ...progress };
+  } finally {
+    progress.running = false;
+    progress.channel = null;
+    progress.phase = "idle";
+    progress.finishedAt = Date.now();
+    emit();
+  }
 }
 
 /* ---------------------------------------------------------------- analysis */
@@ -447,10 +470,19 @@ export async function runAnalysisQueue(
     analyzing = false;
   }
 
-  const { projectAll } = await import("./project.js");
-  const { rebuildLinks } = await import("../db/store.js");
-  rebuildLinks();
-  projectAll();
+  // Projecting and linking happen after the queue, not inside the try, so they
+  // cannot be skipped — but they can throw, and they used to throw *past*
+  // `finishAnalysis`, which is the only thing that clears the running flag. The
+  // run then looked live for ever. Nothing here is allowed to stop the run from
+  // being declared finished.
+  try {
+    const { projectAll } = await import("./project.js");
+    const { rebuildLinks } = await import("../db/store.js");
+    rebuildLinks();
+    projectAll();
+  } catch (err) {
+    analysisProgress.problem = `Read the messages, but could not rebuild the schedule: ${(err as Error).message}`;
+  }
 
   const okCount = analysisProgress.ok;
   const remaining = pendingMessageCount();

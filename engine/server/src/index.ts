@@ -62,6 +62,27 @@ import {
 import { catalogueFor, warmCatalogues } from "./ai/catalogue.js";
 import { cancelAnalysis, isAnalysisRunning, isSyncRunning, analysisProgress } from "./pipeline/sync.js";
 
+/**
+ * Record a background run that died, where the interface already looks for it.
+ *
+ * Both the sync panel and the analysis panel read from these two objects, so the
+ * reason a run stopped is visible in the place the student is already watching
+ * instead of only in a log file.
+ */
+function noteRunFailure(err: unknown, phase: string): void {
+  const message = (err as { message?: string })?.message ?? String(err);
+  if (phase === "sync") {
+    progress.errors.push(`${phase}: ${message}`);
+    progress.running = false;
+    progress.phase = "idle";
+    progress.finishedAt = Date.now();
+  } else {
+    analysisProgress.problem = `${phase} stopped: ${message}`;
+    analysisProgress.running = false;
+  }
+  emitProgress();
+}
+
 /** Never echo a whole key back to the browser. */
 function maskKey(k: string): string {
   const s = (k ?? '').trim();
@@ -121,6 +142,7 @@ import {
 import {
   currentMode,
   getLastAdvice,
+  emitProgress,
   onProgress,
   progress,
   refreshMode,
@@ -161,7 +183,53 @@ adoptLegacyKey();
 warmCatalogues();
 
 const app = express();
-app.use(cors());
+
+/**
+ * Who is allowed to call this API.
+ *
+ * `cors()` with no arguments answers `Access-Control-Allow-Origin: *`, which let
+ * *any* page the student visited read every Telegram message the engine has ever
+ * stored, and — worse — POST a new "custom provider" pointing at somebody else's
+ * server and activate it, so every future message would be sent there. The app
+ * itself is a cross-origin caller (the Tauri webview is `tauri://localhost` on
+ * some platforms and `http://tauri.localhost` on Windows), so CORS cannot simply
+ * be switched off; it is narrowed to the two places the interface can legitimately
+ * run from.
+ */
+const ALLOWED_ORIGINS = [
+  /^tauri:\/\/localhost$/,
+  /^http:\/\/tauri\.localhost$/,
+  /^https:\/\/tauri\.localhost$/,
+  /^http:\/\/localhost(:\d+)?$/,
+  /^http:\/\/127\.0\.0\.1(:\d+)?$/,
+];
+app.use(
+  cors({
+    origin(origin, cb) {
+      // No Origin header: a same-origin fetch, a curl, or the desktop launcher's
+      // health check. None of those is a browser enforcing CORS for us.
+      if (!origin) return cb(null, false);
+      cb(null, ALLOWED_ORIGINS.some((re) => re.test(origin)));
+    },
+  }),
+);
+
+/**
+ * Refuse requests addressed to a hostname that is not this machine.
+ *
+ * Stopping the server from listening on every interface (below) closes the direct
+ * route in, but a page can still reach 127.0.0.1 with a DNS name that resolves to
+ * it. Checking the Host header closes that: a rebinding attack presents its own
+ * domain here, and gets nothing.
+ */
+app.use((req, res, next) => {
+  const host = String(req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+  if (host && host !== "localhost" && host !== "127.0.0.1" && host !== "[::1]" && host !== "::1") {
+    return res.status(403).json({ error: "This engine only answers requests addressed to this machine." });
+  }
+  next();
+});
+
 app.use(express.json({ limit: "2mb" }));
 
 /* ------------------------------------------------------------------ helpers */
@@ -191,7 +259,8 @@ const MESSAGE_SELECT = `
          a.kind AS a_kind, a.class_type AS a_class_type, a.subject AS a_subject,
          a.headline AS a_headline, a.detail AS a_detail, a.action AS a_action,
          a.urgency AS a_urgency, a.status_change AS a_status_change,
-         a.event_date AS a_event_date, a.event_time AS a_event_time, a.confidence AS a_confidence,
+         a.event_date AS a_event_date, a.event_time AS a_event_time,
+         a.event_end_time AS a_event_end_time, a.confidence AS a_confidence,
          a.provider AS a_provider, a.model AS a_model, a.analyzed_at AS a_analyzed_at
   FROM messages m
   JOIN channels c ON c.id = m.channel_id
@@ -426,7 +495,7 @@ app.get("/api/messages", (req, res) => {
             status_change: r.a_status_change,
             event_date: r.a_event_date,
             event_time: r.a_event_time,
-            event_end_time: null,
+            event_end_time: r.a_event_end_time ?? null,
             confidence: r.a_confidence,
             raw_json: null,
             analyzed_at: r.a_analyzed_at,
@@ -488,8 +557,23 @@ app.post("/api/messages/:id/reanalyze", async (req, res) => {
   }
 
   const { analyzeMessage, aiSettings: get } = await import("./ai/engine.js");
+  // The prompt is built from `channel.title` and `channel.kind`. This used to pass
+  // the flat SQL row, whose columns are `channel_title` and `channel_kind`, and had
+  // to be silenced with `as never` — which is exactly how a compiler that would
+  // have caught it was told not to. Every re-analysed message therefore went to the
+  // model as "Channel: undefined", losing the two facts the prompt uses to work out
+  // the subject and the kind of class.
   const result = await analyzeMessage(
-    { ...row, channel: row } as never,
+    {
+      ...row,
+      channel: {
+        username: row.username,
+        title: row.channel_title,
+        subject: row.subject,
+        accent: row.accent,
+        kind: row.channel_kind,
+      },
+    },
     get(),
   ).catch((e) => ({ ok: false, error: (e as Error).message, messageId: row.id, usedAi: false, kind: null }));
   projectAll();
@@ -705,7 +789,7 @@ app.get("/api/dashboard", (_req, res) => {
             status_change: r.a_status_change,
             event_date: r.a_event_date,
             event_time: r.a_event_time,
-            event_end_time: null,
+            event_end_time: r.a_event_end_time ?? null,
             confidence: r.a_confidence,
             raw_json: null,
             analyzed_at: r.a_analyzed_at,
@@ -730,7 +814,15 @@ app.post("/api/sync", async (req, res) => {
   // had frozen. The header's Analyse button does this when you want it.
   const analyze = req.body?.analyze === true;
   // Kick off in the background; the UI follows /api/state and /api/events/stream.
-  void syncAll({ backfillDays: days, only, analyze }).catch(() => undefined);
+  //
+  // The rejection has to be *recorded*, not discarded. It used to be
+  // `.catch(() => undefined)`, so a run that died on a locked database answered
+  // `{ok:true, started:true}` and then simply stopped, and the progress panel sat
+  // there for ever with nothing to show. Whatever went wrong now lands in the
+  // same place a partial failure does, which is where the student looks.
+  void syncAll({ backfillDays: days, only, analyze }).catch((err: unknown) => {
+    noteRunFailure(err, "sync");
+  });
   res.json({ ok: true, started: true, analyze });
 });
 
@@ -773,8 +865,13 @@ app.patch("/api/crosscheck", (req, res) => {
 
 /** Re-verify messages that carry a date or time, using the current setting. */
 app.post("/api/crosscheck/run", async (req, res) => {
-  const limit = Number(req.body?.limit ?? 25);
-  void runAnalysisQueue(undefined, 0).catch(() => undefined);
+  const limit = Number(req.body?.limit ?? 25) || 25;
+  // The limit used to be thrown away and `0` passed instead. `runAnalysisQueue`
+  // loops `while (processed < limit)`, so with 0 the body never ran: the endpoint
+  // answered "started" and nothing was ever read, ever.
+  void runAnalysisQueue(undefined, limit).catch((err: unknown) => {
+    noteRunFailure(err, "cross-check");
+  });
   res.json({ ok: true, started: true, limit });
 });
 
@@ -783,8 +880,16 @@ app.post("/api/crosscheck/verify", async (req, res) => {
   const ids: number[] = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
   if (!ids.length) return res.status(400).json({ error: "No message ids given." });
   const placeholders = ids.map(() => "?").join(",");
+  // Clear the stored reading only once the queue is actually going to run. When
+  // this passed a limit of 0 the deleting still happened and the re-reading never
+  // did, so "verify" destroyed the reading it was meant to check.
+  if (isAnalysisRunning()) {
+    return res.json({ ok: true, alreadyRunning: true, queued: 0 });
+  }
   db.prepare(`DELETE FROM analysis WHERE message_id IN (${placeholders})`).run(...ids);
-  void runAnalysisQueue(undefined, 0).catch(() => undefined);
+  void runAnalysisQueue(undefined, ids.length).catch((err: unknown) => {
+    noteRunFailure(err, "cross-check");
+  });
   res.json({ ok: true, queued: ids.length });
 });
 
@@ -807,7 +912,9 @@ app.post("/api/analyze", async (req, res) => {
     // Never start a second queue: it would double-process and fight itself.
     return res.json({ ok: true, alreadyRunning: true, progress: analysisProgress });
   }
-  void runAnalysisQueue(undefined, limit).catch(() => undefined);
+  void runAnalysisQueue(undefined, limit).catch((err: unknown) => {
+    noteRunFailure(err, "analysis");
+  });
   res.json({ ok: true, started: true });
 });
 
@@ -1530,7 +1637,11 @@ export interface RunningServer {
 /** Serve on `port`; pass 0 to let the OS pick a free one (used by the desktop app). */
 export function startServer(port = PORT, quiet = false): Promise<RunningServer> {
   return new Promise((resolve, reject) => {
-    const server = app.listen(port, async () => {
+    // Bound to loopback on purpose. `app.listen(port, cb)` with no host binds
+    // every interface, so the reading engine — every message, every key, and the
+    // endpoints that change where messages are sent — was reachable from any device
+    // on the same Wi-Fi.
+    const server = app.listen(port, "127.0.0.1", async () => {
       const s = aiSettings();
       try {
         await refreshMode();
@@ -1571,7 +1682,24 @@ export function startServer(port = PORT, quiet = false): Promise<RunningServer> 
         close: () =>
           new Promise<void>((done) => {
             stopScheduler();
-            void disconnect().finally(() => server.close(() => done()));
+            // `server.close()` only calls back once every connection has ended,
+            // and the app holds a live `/api/events/stream` for as long as its
+            // window is open. That response is never ended by the server, so the
+            // callback never ran, `serve.ts` never reached `process.exit`, and the
+            // engine had to be killed by hand — leaving the SQLite WAL unclean.
+            // Cutting the sockets first makes shutdown unconditional; the UI
+            // reconnects the next time the engine is up.
+            void disconnect().finally(() => {
+              server.close(() => {
+                try {
+                  db.close();
+                } catch {
+                  /* already closed, or never opened a connection */
+                }
+                done();
+              });
+              server.closeAllConnections?.();
+            });
           }),
       });
     });

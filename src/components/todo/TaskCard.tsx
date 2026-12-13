@@ -32,9 +32,28 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
   const commitment = task.relatedClassId
     ? commitments.find((c) => c.id === task.relatedClassId)
     : undefined;
-  // Read once and passed to the anchor, which is why it is `undefined` rather
-  // than null: React will not put an empty href on the page.
-  const link = fromClass && task.description ? firstUrl(task.description) ?? undefined : undefined;
+
+  /**
+   * The class name, once.
+   *
+   * Imported work is titled `<class> — <what to do>` *and* carries the class in
+   * its chip, so the list printed "2027 Physics Paper 02 — Attempt the paper"
+   * directly above a chip reading "2027 Physics Paper 02". The chip is the right
+   * place for provenance, so the prefix comes off the heading.
+   */
+  const heading = fromClass && task.relatedClass && task.title.startsWith(task.relatedClass + ' — ')
+    ? task.title.slice(task.relatedClass.length + 3)
+    : task.title;
+
+  /**
+   * Links are shown as chips, not as raw text in the note.
+   *
+   * The description used to end with the bare URL, so a paper card read
+   * "Attempt all questions. https://zoom.us/j/1" and the line clamp turned the
+   * URL into a stray "…". A student wants a button, not an address.
+   */
+  const note = fromClass ? stripUrls(task.description) : (task.description ?? '');
+  const links = fromClass ? linksIn(task.description) : [];
 
   const handleStatusToggle = () => {
     updateTask(task.id, { status: task.status === 'completed' ? 'todo' : 'completed' });
@@ -85,14 +104,35 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
               'font-medium truncate transition-all',
               task.status === 'completed' ? 'text-slate-500 line-through' : 'text-white'
             )}
+            title={task.title}
           >
-            {task.title}
+            {heading}
           </h4>
 
-          {!compact && task.description && (
+          {!compact && note && (
             <p className="text-sm text-slate-400 mt-1 line-clamp-2 whitespace-pre-line">
-              {task.description}
+              {note}
             </p>
+          )}
+
+          {!compact && links.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {links.map((url) => (
+                <a
+                  key={url}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={url}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10.5px] font-medium
+                             border border-cyan-500/25 bg-cyan-500/10 text-cyan-300
+                             hover:bg-cyan-500/20 hover:border-cyan-400/40 transition-colors max-w-[220px]"
+                >
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{linkLabel(url)}</span>
+                </a>
+              ))}
+            </div>
           )}
 
           {task.subtasks && task.subtasks.length > 0 && (
@@ -126,17 +166,6 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
         </div>
 
         <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-          {fromClass && link && (
-            <a
-              href={link}
-              target="_blank"
-              rel="noreferrer"
-              title="Open the link the teacher posted"
-              className="p-2 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors"
-            >
-              <ExternalLink className="h-4 w-4" />
-            </a>
-          )}
           <button
             onClick={handleStatusToggle}
             aria-label={task.status === 'completed' ? 'Mark not done' : 'Mark done'}
@@ -162,8 +191,41 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
   );
 });
 
-/** The first http link in the description, if there is one. */
-function firstUrl(text: string): string | null {
-  const m = text.match(/https?:\/\/\S+/);
-  return m ? m[0] : null;
+/** Every link the teacher posted, in the order they were said. */
+export function linksIn(text: string | undefined): string[] {
+  if (!text) return [];
+  const found = text.match(/https?:\/\/\S+/g) ?? [];
+  // Trailing punctuation belongs to the sentence, not to the address.
+  return [...new Set(found.map((u) => u.replace(/[),.;]+$/, '')))];
+}
+
+/**
+ * The note without the addresses in it.
+ *
+ * Collapses the blank lines the removal leaves behind, so a description that was
+ * only a link becomes empty instead of rendering an empty paragraph.
+ */
+export function stripUrls(text: string | undefined): string {
+  if (!text) return '';
+  return text
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/[ \t]+"$/gm, '"')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** A short, human name for a link: the service, then what it is. */
+function linkLabel(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    if (/youtu\.?be/.test(host)) return 'YouTube recording';
+    if (/zoom/.test(host)) return 'Zoom link';
+    if (/drive\.google/.test(host)) return 'Google Drive';
+    if (/t\.me/.test(host)) return 'Telegram post';
+    if (/\.pdf$/i.test(u.pathname)) return 'PDF paper';
+    return host;
+  } catch {
+    return 'Link';
+  }
 }

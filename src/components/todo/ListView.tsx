@@ -122,19 +122,19 @@ export function ListView() {
                 'flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors',
                 active
                   ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
-                  : 'border-white/8 text-slate-500 hover:text-slate-300 hover:border-white/15'
+                  : 'border-white/10 text-slate-400 hover:text-slate-100 hover:border-white/20'
               )}
             >
               <Icon className="h-3 w-3" />
               {s.label}
-              <span className="text-[9px] opacity-60 tabular-nums">{s.count}</span>
+              <span className="text-[9px] opacity-80 tabular-nums">{s.count}</span>
             </button>
           );
         })}
 
         <span className="flex-1" />
 
-        <label className="flex items-center gap-2 text-[11px] text-slate-500 select-none">
+        <label className="flex items-center gap-2 text-[11px] text-slate-400 select-none">
           <Layers className="h-3 w-3" />
           Group by date
           <Toggle checked={groupByDue} onChange={setGroupByDue} label="Group by due date" size="sm" />
@@ -145,7 +145,7 @@ export function ListView() {
             onClick={() => clearStaleClassWork(today)}
             title="Remove unticked class work from before today. Your own tasks are never touched."
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium
-                       border border-white/8 text-slate-500 hover:text-slate-300 hover:border-white/15
+                       border border-white/10 text-slate-400 hover:text-slate-100 hover:border-white/20
                        transition-colors"
           >
             <Eraser className="h-3 w-3" />
@@ -164,18 +164,22 @@ export function ListView() {
         <div className="space-y-7">
           {lanes.map((lane) => (
             <section key={lane.key} className="space-y-2.5">
-              <div className="flex items-baseline gap-2.5">
+              {/* The rule used to be a flex child inside a baseline-aligned row.
+                  An empty span's baseline is its bottom edge, so the hairline landed
+                  on the text baseline and the section read as struck through.
+                  Centring the row puts the rule where it belongs. */}
+              <div className="flex items-center gap-2.5">
                 <h3
                   className={cn(
                     'text-[11px] font-semibold uppercase tracking-wider',
-                    lane.key === 'overdue' ? 'text-rose-300' : 'text-slate-400'
+                    lane.key === 'overdue' ? 'text-rose-300' : 'text-slate-300'
                   )}
                 >
                   {lane.title}
                 </h3>
-                {lane.hint && <span className="text-[10.5px] text-slate-600">{lane.hint}</span>}
-                <span className="flex-1 h-px bg-white/5" />
-                <span className="text-[10.5px] text-slate-600 tabular-nums">{lane.tasks.length}</span>
+                {lane.hint && <span className="text-[10.5px] text-slate-400">{lane.hint}</span>}
+                <span className="flex-1 h-px bg-white/10" />
+                <span className="text-[10.5px] text-slate-400 tabular-nums">{lane.tasks.length}</span>
               </div>
               <div className="space-y-2.5">
                 {lane.tasks.map((task) => (

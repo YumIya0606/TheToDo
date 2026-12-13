@@ -205,14 +205,19 @@ export const useTaskStore = create<TaskState>()(
         set((state) => {
           const keep = state.tasks.filter((t) => {
             if (t.origin !== 'class') return true;
-            if (t.status === 'completed') return false;
-            // Anything dated on or after the cut-off stays; undated class work
-            // stays too, because "watch this recording" has no deadline to pass.
+            // Undated class work stays: "watch this recording" has no deadline to
+            // pass, so it can never be stale.
             if (!t.dueDate) return true;
             if (t.dueDate >= beforeDate) return true;
+            // Everything else from before the cut-off goes, ticked or not. This
+            // used to drop *completed* class work from any date — including today —
+            // while the button that calls it said "Clear N past" and counted only
+            // the unticked ones, so a housekeeping click quietly deleted work the
+            // student had finished this morning.
             removed += 1;
             return false;
           });
+          if (removed === 0) return state;
           return { tasks: keep };
         });
         return removed;
