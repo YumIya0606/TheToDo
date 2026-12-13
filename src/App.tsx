@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sidebar } from './components/common/Sidebar';
 import { CommandPalette } from './components/common/CommandPalette';
 import { ViewBoundary } from './components/common/ViewBoundary';
-import { FocusOverlay } from './components/common/FocusOverlay';
 import { TaskModal } from './components/todo/TaskModal';
 import { NoteModal } from './components/notes/NoteModal';
 import { DiaryModal } from './components/diary/DiaryModal';
@@ -737,44 +736,42 @@ function App() {
         </button>
       )}
 
-      <FocusOverlay>
-        {!isSilentMode && !isSilentBoy && (
-          <>
-            {!sidebarOpen && (
-              <button 
-                onClick={toggleSidebar} 
-                className="fixed top-6 left-6 z-50 p-3 rounded-xl bg-[#0f2442]/90 text-cyan-400 hover:text-cyan-200 shadow-[0_0_20px_rgba(8,145,178,0.4)] border border-cyan-900/50 backdrop-blur-md transition-all hover:scale-105"
-              >
-                <Menu className="h-6 w-6" />
-              </button>
-            )}
-            <Sidebar />
-          </>
-        )}
-        
-        <main className={cn(
-          "relative z-10 flex-1 h-full overflow-y-auto transition-all duration-500 scroll-smooth custom-scrollbar",
-          isSilentMode || isSilentBoy
-            ? "ml-0 w-full" 
-            : sidebarOpen ? "ml-64" : "ml-0",
-          isSilentBoy ? "p-0" : "p-8 md:p-12"
-        )}>
-          <div className={cn(
-            "mx-auto pb-10 transition-all duration-500",
-            isSilentMode ? "max-w-none h-full" : isSilentBoy ? "max-w-none h-full pb-0" : "max-w-7xl"
-          )}>
-            {/* One screen failing should not take the window with it: without a
-                boundary, a throw in any view leaves a blank app with no way
-                back and nothing on screen to say why. */}
-            <ViewBoundary
-              screen={SCREEN_NAMES[currentView] ?? 'current'}
-              onLeave={() => setView('dashboard')}
+      {!isSilentMode && !isSilentBoy && (
+        <>
+          {!sidebarOpen && (
+            <button 
+              onClick={toggleSidebar} 
+              className="fixed top-6 left-6 z-50 p-3 rounded-xl bg-[#0f2442]/90 text-cyan-400 hover:text-cyan-200 shadow-[0_0_20px_rgba(8,145,178,0.4)] border border-cyan-900/50 backdrop-blur-md transition-all hover:scale-105"
             >
-              {renderView()}
-            </ViewBoundary>
-          </div>
-        </main>
-      </FocusOverlay>
+              <Menu className="h-6 w-6" />
+            </button>
+          )}
+          <Sidebar />
+        </>
+      )}
+      
+      <main className={cn(
+        "relative z-10 flex-1 h-full overflow-y-auto transition-all duration-500 scroll-smooth custom-scrollbar",
+        isSilentMode || isSilentBoy
+          ? "ml-0 w-full" 
+          : sidebarOpen ? "ml-64" : "ml-0",
+        isSilentBoy ? "p-0" : "p-8 md:p-12"
+      )}>
+        <div className={cn(
+          "mx-auto pb-10 transition-all duration-500",
+          isSilentMode ? "max-w-none h-full" : isSilentBoy ? "max-w-none h-full pb-0" : "max-w-7xl"
+        )}>
+          {/* One screen failing should not take the window with it: without a
+              boundary, a throw in any view leaves a blank app with no way
+              back and nothing on screen to say why. */}
+          <ViewBoundary
+            screen={SCREEN_NAMES[currentView] ?? 'current'}
+            onLeave={() => setView('dashboard')}
+          >
+            {renderView()}
+          </ViewBoundary>
+        </div>
+      </main>
     </div>
   );
 }

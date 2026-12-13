@@ -43,7 +43,6 @@ const ALLOWED_WHOLE_STORE: Record<string, string> = {
   AutomationView: 'renders every automation job',
   CommandPalette: 'only mounted while open',
   NotificationModal: 'only mounted while open',
-  FocusOverlay: 'reads two booleans and is only mounted while open',
   NoteEditor: 'renders the whole tree of the note being edited',
   NoteTree: 'renders the whole note tree',
   NotesView: 'renders every note',
