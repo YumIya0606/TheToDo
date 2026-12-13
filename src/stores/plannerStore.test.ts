@@ -80,6 +80,19 @@ describe('"not this week" lasts a week', () => {
     days: [3],
   };
 
+  /** Dates relative to today, so this does not rot when the week rolls over. */
+  const monday = (offsetWeeks = 0) => {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + offsetWeeks * 7);
+    return d;
+  };
+  const dayOfWeek = (offsetWeeks: number, day: number) => {
+    const d = monday(offsetWeeks);
+    d.setDate(d.getDate() + day);
+    return d;
+  };
+
   it('hides the class on every day of the week it was marked in', () => {
     usePlannerStore.setState({ commitments: [{ ...weekly }], onboarded: true });
     usePlannerStore.getState().toggleOffThisWeek('w1');
@@ -87,11 +100,10 @@ describe('"not this week" lasts a week', () => {
     const marked = usePlannerStore.getState().commitments[0];
     expect(marked.offWeekKey).toBe(weekKeyOf(new Date()));
 
-    // Thursday of this week, and the Sunday that ends it, are both off.
-    const thursday = new Date(2026, 11, 10);
-    const sunday = new Date(2026, 11, 13);
-    expect(isCommitmentActiveOn(marked, thursday)).toBe(false);
-    expect(isCommitmentActiveOn(marked, sunday)).toBe(false);
+    // Every day of this week is off, not just today.
+    for (let d = 0; d < 7; d++) {
+      expect(isCommitmentActiveOn(marked, dayOfWeek(0, d))).toBe(false);
+    }
   });
 
   it('comes back the following week', () => {
@@ -99,8 +111,8 @@ describe('"not this week" lasts a week', () => {
     usePlannerStore.getState().toggleOffThisWeek('w1');
     const marked = usePlannerStore.getState().commitments[0];
 
-    const nextThursday = new Date(2026, 11, 17);
-    expect(isCommitmentActiveOn(marked, nextThursday)).toBe(true);
+    expect(isCommitmentActiveOn(marked, dayOfWeek(1, 3))).toBe(true);
+    expect(isCommitmentActiveOn(marked, dayOfWeek(2, 3))).toBe(true);
   });
 
   it('clears the week when the skip is turned off again', () => {

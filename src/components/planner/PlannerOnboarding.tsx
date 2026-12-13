@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Clock, GraduationCap, Moon, Target, Check, ChevronRight, ChevronLeft } from 'lucide-react';
 import {
@@ -295,7 +296,18 @@ export function PlannerOnboarding({ onFinish }: { onFinish: () => void }) {
     }
   };
 
-  return (
+  /*
+   * Rendered at the top of the document, not inside the planner.
+   *
+   * `position: fixed` resolves against the nearest ancestor that establishes a
+   * containing block — a transform, a filter, a will-change — and inside a long
+   * scrolling page that is easy to inherit by accident. On a fresh profile the dim
+   * measured 868px in a 900px window, which left a bright strip of the day view
+   * along the bottom of the very first screen a student ever sees. A portal to the
+   * body cannot inherit that, and it is what a modal should do anyway: the setup
+   * guide belongs to the window, not to one list inside it.
+   */
+  return createPortal(
     <div className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 16 }}
@@ -380,6 +392,7 @@ export function PlannerOnboarding({ onFinish }: { onFinish: () => void }) {
           </div>
         </div>
       </motion.div>
-    </div>
+    </div>,
+    document.body
   );
 }
