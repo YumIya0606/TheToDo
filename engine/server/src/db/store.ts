@@ -29,12 +29,15 @@ export function storeMessages(
    * were an announcement. Filtering at the door means the quota is spent on what the
    * channels actually announced.
    *
-   * Skipped rather than deleted: a message already in the database is left alone,
-   * because it is harmless once nothing selects it, and re-fetching to prove it was
-   * never a post would be a lot of work for no gain.
+   * Never inserted, but able to *correct* a row that is already there: a message
+   * stored before the engine could tell chat apart carries `is_post = 1` by default,
+   * and the re-read that finally identifies it is the only chance to say so. Marking
+   * the existing row is what makes "Refresh groups" able to remove it afterwards.
+   * That is why the flag update below is not optional.
    */
   const posts = messages.filter((m) => m.isPost !== false);
-  const skipped = messages.length - posts.length;
+  const chat = messages.filter((m) => m.isPost === false);
+  const skipped = chat.length;
 
   const insertMsg = db.prepare(`
     INSERT INTO messages
@@ -48,7 +51,13 @@ export function storeMessages(
     ON CONFLICT(channel_id, msg_id, source) DO UPDATE SET
       text = excluded.text,
       edit_date = excluded.edit_date,
-      views = excluded.views
+      views = excluded.views,
+      -- is_post and post_author arrived after the first messages had been read,
+      -- and every one of them defaulted to a post. Without these two lines the
+      -- re-read that is supposed to correct that can never change a stored row, so
+      -- the refresh could not remove the chatter it was asked to find.
+      is_post = excluded.is_post,
+      post_author = excluded.post_author
     RETURNING id`);
 
   const insertLink = db.prepare(`
@@ -119,7 +128,31 @@ export function storeMessages(
     }
   });
 
+  /**
+   * Correct rows that a previous read stored as announcements.
+   *
+   * An UPDATE, never an INSERT: chatter that was never stored stays unstored, and
+   * only a row that already exists can be re-classified.
+   */
+  const flagExistingChat = db.prepare(
+    `UPDATE messages
+        SET is_post = 0,
+            post_author = COALESCE(@post_author, post_author)
+      WHERE channel_id = @channel_id AND msg_id = @msg_id AND source = @source`,
+  );
+  const flagChat = db.transaction((rows: ScrapedMessage[]) => {
+    for (const m of rows) {
+      flagExistingChat.run({
+        channel_id: channelId,
+        msg_id: m.msgId,
+        source,
+        post_author: m.postAuthor ?? null,
+      });
+    }
+  });
+
   tx(posts);
+  if (chat.length) flagChat(chat);
 
   if (newestId > 0) {
     db.prepare("UPDATE channels SET last_scanned_id = MAX(last_scanned_id, ?) WHERE id = ?").run(

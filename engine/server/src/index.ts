@@ -60,7 +60,13 @@ import {
   setConnectionModel,
 } from "./ai/connections.js";
 import { catalogueFor, warmCatalogues } from "./ai/catalogue.js";
-import { cancelAnalysis, isAnalysisRunning, isSyncRunning, analysisProgress } from "./pipeline/sync.js";
+import {
+  cancelAnalysis,
+  cancelSync,
+  isAnalysisRunning,
+  isSyncRunning,
+  analysisProgress,
+} from "./pipeline/sync.js";
 
 /**
  * Record a background run that died, where the interface already looks for it.
@@ -687,7 +693,10 @@ app.get("/api/links", (req, res) => {
        ${kind !== "all" ? "WHERE l.kind = @kind" : ""}
        ORDER BY m.date DESC LIMIT @limit`,
     )
-    .all({ kind, limit }) as any[];
+    // node:sqlite rejects a named parameter the statement does not reference, so
+    // "all" has to be bound without `kind` — otherwise the documented no-filter
+    // call, which is the one the app makes, answered 500.
+    .all(kind !== "all" ? { kind, limit } : { limit }) as any[];
   res.json(rows);
 });
 
@@ -896,8 +905,11 @@ app.post("/api/crosscheck/verify", async (req, res) => {
   if (isAnalysisRunning()) {
     return res.json({ ok: true, alreadyRunning: true, queued: 0 });
   }
+  // The verdict on a reading goes with the reading: a cross-check row pointing at
+  // an analysis that no longer exists can never be shown, and it was left behind.
+  db.prepare(`DELETE FROM crosscheck WHERE message_id IN (${placeholders})`).run(...ids);
   db.prepare(`DELETE FROM analysis WHERE message_id IN (${placeholders})`).run(...ids);
-  void runAnalysisQueue(undefined, ids.length).catch((err: unknown) => {
+  void runAnalysisQueue(undefined, ids.length, ids).catch((err: unknown) => {
     noteRunFailure(err, "cross-check");
   });
   res.json({ ok: true, queued: ids.length });
@@ -942,12 +954,13 @@ app.post("/api/analyze/cancel", (_req, res) => {
  * was already read, so a stop never throws work away.
  */
 app.post("/api/stop", (_req, res) => {
-  const wasAnalysing = isAnalysisRunning();
-  const wasSyncing = isSyncRunning();
   const analysis = cancelAnalysis();
+  // The fetch loop reads this between channels: without it the route said the
+  // fetching had stopped and then went on to fetch every remaining channel.
+  const stoppedFetching = cancelSync();
   const notes: string[] = [];
   if (analysis.ok) notes.push(analysis.note);
-  if (wasSyncing) notes.push('Stopped fetching messages.');
+  if (stoppedFetching) notes.push('Stopped fetching messages.');
   if (!notes.length) notes.push('Nothing was running.');
 
   // Publish what has already been read, so stopping is not the same as losing it.
@@ -961,7 +974,12 @@ app.post("/api/stop", (_req, res) => {
     notes.push('Could not write the schedule; it will be written on the next run.');
   }
 
-  res.json({ ok: notes.length > 0, wasAnalysing, wasSyncing, notes });
+  res.json({
+    ok: notes.length > 0,
+    wasAnalysing: analysis.ok,
+    wasSyncing: stoppedFetching,
+    notes,
+  });
 });
 
 app.post("/api/reproject", (_req, res) => {
@@ -991,11 +1009,17 @@ app.post("/api/groups/refresh", async (_req, res) => {
 
   // Re-read every channel. The public preview cannot show chat, so the ones that
   // are open groups go through the account, which is where the sender is visible.
+  //
+  // A normal sync asks only for messages newer than `last_scanned_id`, which for a
+  // channel already read is nothing at all — so this route could report "re-read"
+  // after fetching zero messages. Rewinding the marker is what makes it a re-read;
+  // the reading window keeps it bounded.
   const openGroups = channelsNeedingSync();
   const notes: string[] = [];
   for (const c of openGroups) {
     try {
-      await syncAll({ only: c.username, analyze: false });
+      db.prepare("UPDATE channels SET last_scanned_id = 0 WHERE id = ?").run(c.id);
+      await syncAll({ only: c.username, analyze: false, backfillDays: readingWindowDays() });
       notes.push(`re-read @${c.username}`);
     } catch (e) {
       notes.push(`@${c.username} could not be re-read: ${(e as Error).message}`);
@@ -1154,10 +1178,19 @@ app.post("/api/connections/:id/try", async (req, res) => {
   for (const k of targets) {
     if (!k.enabled) continue;
     try {
-      // Go through the real rotating path so this genuinely tests what a
-      // message would experience, including the paid -> free model fallback.
+      /*
+       * Probe this one key, through the real path.
+       *
+       * The pool picks its own key from the namespace it is given, and the fallback
+       * argument is only used when there is nothing to pick. Passing the connection's
+       * own namespace therefore tested whichever key the pool preferred and then
+       * recorded the verdict against `k` — so one press of "Try it" marked a healthy
+       * key rejected (it had just answered) and revived a revoked one (it had not).
+       * An isolated namespace per key makes `pick()` return nothing, so the key named
+       * here is the key that answers, which is the whole point of the button.
+       */
       const out = await completeWithPool(
-        choice,
+        { ...choice, poolKey: `__probe_try_${k.id}` },
         {
           messages: [
             { role: "system", content: "You reply with one JSON object and nothing else." },
@@ -1291,8 +1324,15 @@ app.patch("/api/telegram-credentials", (req, res) => {
 
 /* ------------------------------------------------------------- key pool */
 
-app.get("/api/keys", (_req, res) => {
-  const keys = listKeys().map((k) => ({
+/**
+ * A key as the interface is allowed to see it: never the secret.
+ *
+ * Every route that returns keys uses this, so a new route cannot leak by accident —
+ * and the pool row is deliberately not spread in, because it holds the key value
+ * both as `key` and as `key_value`.
+ */
+function publicKey(k: ReturnType<typeof listKeys>[number]) {
+  return {
     id: k.id,
     provider: k.provider,
     label: k.label,
@@ -1307,7 +1347,11 @@ app.get("/api/keys", (_req, res) => {
     lastUsed: k.stats.last_used_at,
     lastOk: k.stats.last_ok_at,
     lastError: k.last_error,
-  }));
+  };
+}
+
+app.get("/api/keys", (_req, res) => {
+  const keys = listKeys().map(publicKey);
   const custom = listCustomProviders();
   res.json({
     keys,
@@ -1357,7 +1401,11 @@ app.patch("/api/keys/:id", (req, res) => {
     status: req.body?.status,
     key: req.body?.key,
   });
-  res.json({ ok: true, keys: listKeys() });
+  // The same masked projection every other key route uses. Returning the pool rows
+  // here put every provider secret in plaintext in a response, twice over — once as
+  // `key` and again inside the raw row — which undoes the masking the rest of the
+  // API is careful about for the sake of the one route that can revive a key.
+  res.json({ ok: true, keys: listKeys().map(publicKey) });
 });
 
 app.delete("/api/keys/:id", (req, res) => {

@@ -129,8 +129,28 @@ export interface SyncOptions {
  * public web preview per channel otherwise, so a missing login never blocks the
  * channels that do expose one.
  */
+/**
+ * The controller for the run in flight.
+ *
+ * Fetching had an abort check and no one to do the aborting: the route said
+ * "Stopped fetching messages" while the loop carried on through every remaining
+ * channel, spending the quota and writing a schedule afterwards. One controller per
+ * run, held here, is what makes the stop button true.
+ */
+let syncAbort: AbortController | null = null;
+
+/** Abort the run in flight, if there is one. Returns whether anything was stopped. */
+export function cancelSync(): boolean {
+  if (!syncAbort || !progress.running) return false;
+  syncAbort.abort();
+  return true;
+}
+
 export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
   if (progress.running) return { ...progress };
+  const controller = new AbortController();
+  syncAbort = controller;
+  const signal = opts.signal ?? controller.signal;
   progress.running = true;
   progress.startedAt = Date.now();
   progress.finishedAt = null;
@@ -168,7 +188,7 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
   }
 
   for (const channel of channels) {
-    if (opts.signal?.aborted) break;
+    if (signal.aborted) break;
     progress.channel = channel.username;
     emit();
 
@@ -215,7 +235,7 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
         mode = "webpreview";
         const page = await scrapePublicPreview(channel.username, {
           pages: cold ? backfillDepth(days) : 1,
-          signal: opts.signal,
+          signal,
         });
         messages = page.messages;
         if (page.channelTitle) {
@@ -275,6 +295,9 @@ export async function syncAll(opts: SyncOptions = {}): Promise<SyncProgress> {
     progress.channel = null;
     progress.phase = "idle";
     progress.finishedAt = Date.now();
+    // A controller that outlives its run would let a later "stop" abort nothing and
+    // still claim it did.
+    if (syncAbort === controller) syncAbort = null;
     emit();
   }
 }
@@ -330,6 +353,8 @@ export function getLastAdvice(): QueueResult["advice"] {
 export async function runAnalysisQueue(
   onTick?: (processed: number) => void,
   limit = 100000,
+  /** Re-read only these messages, for a deliberate re-check. */
+  onlyIds?: number[],
 ): Promise<QueueResult> {
   const { analyzeMessage, aiSettings, unanalyzedMessages, providerReady } = await import(
     "../ai/engine.js"
@@ -428,7 +453,7 @@ export async function runAnalysisQueue(
       // A tripped breaker ends the run outright. Without this the workers just
       // return without doing any work, and the loop spins forever.
       if (cancelRequested || breakerReason) break;
-      const batch = unanalyzedMessages(batchSize);
+      const batch = unanalyzedMessages(batchSize, true, onlyIds);
       if (batch.length === 0) break;
 
       // A few workers in parallel: a slow provider then costs wall-clock time

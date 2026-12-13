@@ -303,8 +303,14 @@ describe('the reading window bounds the work', () => {
    * "is there a date filter" would have passed it.
    */
   it('the window filter and the window value use the same clock', () => {
-    const queue = engine.slice(engine.indexOf('export function unanalyzedMessages'));
-    expect(queue.slice(0, 1200)).toMatch(/WHERE m\.date >= \?/);
+    const at = engine.indexOf('export function unanalyzedMessages');
+    expect(at).toBeGreaterThan(-1);
+    // Read the whole function, not a fixed window of characters: the comment above
+    // it has grown before, and a byte count that happens to cut the SQL in half
+    // makes this pass or fail for reasons unrelated to the clock it guards.
+    const queue = engine.slice(at, engine.indexOf('export type { Analysis', at));
+    expect(queue).toMatch(/WHERE m\.date >= \?/);
+    expect(queue).toMatch(/windowStartSec\(/);
     expect(queue).not.toMatch(/created_at/);
   });
 });

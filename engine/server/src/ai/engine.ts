@@ -633,7 +633,21 @@ export interface RawMessageRow extends Omit<Message, "links"> {
  * useful part. The baseline argument only holds if the projection is incremental,
  * and it is not.
  */
-export function unanalyzedMessages(limit: number, newestFirst = true): RawMessageRow[] {
+export function unanalyzedMessages(
+  limit: number,
+  newestFirst = true,
+  /**
+   * Only these messages.
+   *
+   * "Verify these readings" deletes the analyses it was given and then re-reads
+   * them. Without a way to name them, the queue drained whatever happened to be
+   * newest and pending — so the messages the student asked about could still be
+   * unread at the end, while unrelated ones were read again, at the student's cost.
+   */
+  ids?: number[],
+): RawMessageRow[] {
+  if (ids && ids.length === 0) return [];
+  const onlyThese = ids && ids.length ? `AND m.id IN (${ids.map(() => "?").join(",")})` : "";
   // Retries first: those are one request from being a result, and leaving them
   // behind means reading the same message twice on the next run.
   const order = newestFirst
@@ -649,10 +663,11 @@ export function unanalyzedMessages(limit: number, newestFirst = true): RawMessag
        LEFT JOIN analysis a ON a.message_id = m.id
        WHERE m.date >= ?
          AND (a.message_id IS NULL OR a.provider = 'error')
+         ${onlyThese}
        ORDER BY ${order}
        LIMIT ?`,
     )
-    .all(windowStartSec(), limit) as RawMessageRow[];
+    .all(...(ids && ids.length ? [windowStartSec(), ...ids, limit] : [windowStartSec(), limit])) as RawMessageRow[];
 }
 
 export type { Analysis, Extraction };
