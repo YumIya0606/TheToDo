@@ -108,7 +108,7 @@ npm run tauri build                       # installer (cargo is already warm)
 
 | Tool | What it proves |
 |---|---|
-| `node tools/probes/probe-ui.cjs` | all 14 views mount by clicking the sidebar, expected text present, 10 interactive flows (SilentBoy exits, command palette) |
+| `node tools/probes/probe-ui.cjs` | all 14 views mount by clicking the sidebar, expected text present, 15 interactive flows (SilentBoy exits, command palette, and the whole focus timer round trip) |
 | `node tools/probes/audit-dom.cjs` | nothing off-screen, under 10px, below 4.5:1, unnamed, or overlapping. Exits non-zero. Run at both 1280x800 and 800x600 |
 | `node tools/probes/shots.cjs` | a PNG per view plus `_sheet.png`, one contact sheet of everything |
 | `node tools/probes/dom.cjs <view> <sel>` | the actual DOM/geometry of a screen |
@@ -116,7 +116,7 @@ npm run tauri build                       # installer (cargo is already warm)
 | `npm run check:store` | a re-read can correct a stored message (the is_post flag) |
 | `npm run check:prune` | narrowing the reading window frees readings and keeps the calendar |
 | `npm run check:all` | all of the above, in one go — run this before every commit |
-| `npx vitest run` | pure logic, 116 tests |
+| `npx vitest run` | pure logic, 125 tests |
 | `npm run check:sync` | the two halves agree, plus performance and data-safety invariants |
 
 Judge screenshots with `look_at_image`. A `look_at_image` read is worth more than
