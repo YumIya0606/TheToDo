@@ -51,6 +51,8 @@ export function QuickCaptureOverlay() {
   const [content, setContent] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
   const [justSaved, setJustSaved] = useState(false);
+  /** Set when a capture could not be handed over; the text stays put. */
+  const [error, setError] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   // Dragging the frameless window briefly blurs it — never dismiss mid-drag.
@@ -117,17 +119,26 @@ export function QuickCaptureOverlay() {
       inputRef.current?.focus();
       return;
     }
+    setError(null);
     const payload: CapturePayload = {
       kind,
       title: trimmed,
       content: content.trim(),
       priority: kind === 'task' ? priority : 'medium',
     };
+    // Success is not "the promise did not throw". The overlay owes the student the
+    // text they just typed: this used to log a failed emit to the console and then
+    // clear the field, show "Captured" and hide the window, so a capture that never
+    // reached the store looked exactly like one that did — and the note was gone.
     try {
       await emit('quick-capture', payload);
     } catch (err) {
-      console.error('Failed to emit capture event:', err);
+      setError(
+        `Not saved. ${(err as Error)?.message ?? 'The main window did not answer.'}`
+      );
+      return;
     }
+    setError(null);
     setTitle('');
     setContent('');
     setJustSaved(true);
@@ -287,10 +298,17 @@ export function QuickCaptureOverlay() {
               </div>
             )}
 
+            {/* A failed capture says so and keeps the text, so nothing is retyped. */}
+            {error && kind !== 'boosters' && (
+              <div className="px-3.5 py-2 border-t border-rose-500/20 bg-rose-500/10">
+                <p className="text-[10.5px] text-rose-200 leading-snug">{error}</p>
+              </div>
+            )}
+
             {/* Footer */}
             {kind !== 'boosters' && (
               <div className="flex items-center justify-between px-3.5 py-2.5 border-t border-white/5">
-                <span className="flex items-center gap-1.5 text-[10px] text-slate-600">
+                <span className="flex items-center gap-1.5 text-[10px] text-slate-400">
                   <CornerDownLeft className="h-3 w-3" />
                   <span>Enter to capture</span>
                   <span className="mx-1">·</span>

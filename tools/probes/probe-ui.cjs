@@ -510,6 +510,89 @@ async function waitFor(cdp, expression, timeoutMs, what) {
   ).then(() => viewNow());
   step('Escape from the library leaves SilentBoy', afterEscape === 'list', `view=${afterEscape}`);
 
+  /* ------------------------------------------------------------ command palette */
+
+  /**
+   * Ctrl+K, typed into, and run.
+   *
+   * The search box used to be uncontrolled with no state, so it promised "type a
+   * command" and filtered nothing; and it opened on top of open forms, where its
+   * actions could discard an edit underneath. Both are checked here because both
+   * were invisible to a typecheck.
+   */
+  await cdp.send('Page.navigate', { url: URL });
+  await waitFor(
+    cdp,
+    `typeof window.__probeDoc === 'undefined' && [...document.querySelectorAll('button')].length > 10`,
+    15000,
+    'the app shell'
+  );
+
+  // Dispatched on the focused element, not on `document`. React listens at the
+  // root and receives events that bubble *up*; a key dispatched at the document
+  // never reaches an input's own handler, which is how a working Enter looks broken.
+  const keydown = (init) =>
+    cdp.eval(
+      `(document.activeElement || document.body).dispatchEvent(
+         new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, ${JSON.stringify(init)})))`
+    );
+  const openPalette = async () => {
+    await keydown({ key: 'k', ctrlKey: true });
+    await sleep(400);
+    return cdp.eval(
+      `Boolean(document.querySelector('input[aria-label="Search commands"]'))`
+    );
+  };
+  const typeQuery = (text) =>
+    cdp.eval(`(() => {
+      const el = document.querySelector('input[aria-label="Search commands"]');
+      if (!el) return false;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(el, ${JSON.stringify(text)});
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+
+  const paletteOpen = await openPalette();
+  step('Ctrl+K opens the command palette', paletteOpen, paletteOpen ? '' : 'no palette input');
+
+  if (paletteOpen) {
+    const before = await cdp.eval(
+      `[...document.querySelectorAll('[data-active]')].length`
+    );
+    await typeQuery('kanban');
+    await sleep(300);
+    const filtered = await cdp.eval(
+      `[...document.querySelectorAll('[data-active]')].length`
+    );
+    step('typing filters the command list', filtered > 0 && filtered < before, `${before} → ${filtered}`);
+
+    await keydown({ key: 'Enter' });
+    await sleep(700);
+    const landed = await viewNow();
+    step('Enter runs the first match', landed === 'kanban', `view=${landed}`);
+  }
+
+  // And it must not open over a form, where its actions would discard an edit.
+  await keydown({ key: 'Escape' });
+  await sleep(300);
+  const paletteClosed = !(await cdp.eval(
+    `Boolean(document.querySelector('input[aria-label="Search commands"]'))`
+  ));
+  step('Escape closes the palette', paletteClosed, paletteClosed ? '' : 'still open');
+
+  const openedTaskForm = await clickText('New Item');
+  await sleep(600);
+  const formOpen = await cdp.eval(
+    `Boolean([...document.querySelectorAll('button')].find((b) => /Create|Save/i.test(b.textContent || '')))`
+  );
+  if (openedTaskForm && formOpen) {
+    const blockedPalette = await openPalette();
+    step('Ctrl+K does not open on top of an open form', !blockedPalette, blockedPalette ? 'palette opened over the form' : '');
+    await cdp.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(400);
+  }
+
   console.log('\nUI probe — driven in a real browser engine\n');
   for (const r of report) {
     const status = r.ok ? 'PASS' : 'FAIL';
@@ -518,7 +601,7 @@ async function waitFor(cdp, expression, timeoutMs, what) {
     for (const e of r.errors) console.log(`          threw:    ${e.slice(0, 300)}`);
     if (!r.ok && r.sample) console.log(`          on screen: "${r.sample}"`);
   }
-  console.log('\n  SilentBoy exit\n');
+  console.log('\n  Flows\n');
   for (const f of flow) {
     console.log(`  ${f.ok ? 'PASS' : 'FAIL'}  ${f.name}${f.detail ? ` (${f.detail})` : ''}`);
   }

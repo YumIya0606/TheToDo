@@ -437,6 +437,21 @@ function DataSection({ onRefresh }: { onRefresh: () => void }) {
       .catch(() => setSchedulePath(''));
   }, []);
 
+  /** Pick the file the automatic backup writes into. */
+  const chooseAutoBackupPath = async () => {
+    try {
+      const dialog = await import('@tauri-apps/plugin-dialog');
+      const chosen = await dialog.save({
+        title: 'Where should the automatic backup be written?',
+        defaultPath: 'thetodo-autosave.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      if (chosen) setBackupPath(chosen);
+    } catch (e) {
+      setMsg({ tone: 'bad', text: (e as Error).message });
+    }
+  };
+
   const exportNow = async () => {
     setBusy(true);
     setMsg(null);
@@ -538,20 +553,31 @@ function DataSection({ onRefresh }: { onRefresh: () => void }) {
         </div>
 
         {autoBackup && (
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              value={backupPath ?? ''}
-              onChange={(e) => setBackupPath(e.target.value)}
-              placeholder="Choose where backups are written…"
-              className="flex-1 min-w-[220px] bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5
-                         text-[11px] font-mono text-slate-300 outline-none focus:border-cyan-500/50"
-            />
-            <button
-              onClick={() => setBackupPath(null)}
-              className="px-2.5 py-1.5 text-slate-500 hover:text-slate-300 text-xs transition-colors"
-            >
-              Default
-            </button>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={backupPath ?? ''}
+                onChange={(e) => setBackupPath(e.target.value)}
+                aria-label="Automatic backup file"
+                placeholder="Choose a file for the automatic backup…"
+                className="flex-1 min-w-[220px] bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5
+                           text-[11px] font-mono text-slate-300 placeholder:text-slate-500 outline-none focus:border-cyan-500/50"
+              />
+              <button
+                onClick={chooseAutoBackupPath}
+                className="px-2.5 py-1.5 rounded-lg bg-white/5 text-slate-200 text-xs font-semibold
+                           border border-white/15 hover:bg-white/10 transition-colors"
+              >
+                Choose…
+              </button>
+            </div>
+            {/* A switch that is on with no file chosen is a control that looks like it
+                works and does nothing, so it says so. */}
+            {!backupPath && (
+              <p className="text-[10.5px] text-amber-300/90">
+                No file chosen yet — nothing is being written.
+              </p>
+            )}
           </div>
         )}
 

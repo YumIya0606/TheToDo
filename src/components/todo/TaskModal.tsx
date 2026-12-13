@@ -51,24 +51,36 @@ const getTaskById = useTaskStore((s) => s.getTaskById);
   const [subtasks, setSubtasks] = useState<Subtask[]>([]);
   const [newSubtask, setNewSubtask] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
-
   const editingTask = editingTaskId ? getTaskById(editingTaskId) : null;
 
+  /**
+   * Seed the form once per open, keyed on the id.
+   *
+   * This used to depend on the task *object*, which is a new identity every time
+   * the record is replaced by any store write — and something replaces it on its
+   * own: the reminder watcher marks a task notified from a one-minute timer, and
+   * class work is re-synced whenever the channels are read. So a student editing a
+   * task could watch every field snap back to the stored values mid-sentence, with
+   * no message and nothing to undo.
+   */
   useEffect(() => {
-    if (editingTask) {
-      setTitle(editingTask.title);
-      setDescription(editingTask.description || '');
-      setPriority(editingTask.priority);
-      setCategory(editingTask.category);
-      setDueDate(editingTask.dueDate || '');
-      setIsScheduled(!!editingTask.isScheduled);
-      setDueTime(editingTask.dueTime || '');
-      setTags(editingTask.tags);
-      setSubtasks(editingTask.subtasks || []);
+    if (!isTaskModalOpen) return;
+    const task = editingTaskId ? useTaskStore.getState().getTaskById(editingTaskId) : null;
+    if (task) {
+      setTitle(task.title);
+      setDescription(task.description || '');
+      setPriority(task.priority);
+      setCategory(task.category);
+      setDueDate(task.dueDate || '');
+      setIsScheduled(!!task.isScheduled);
+      setDueTime(task.dueTime || '');
+      setTags(task.tags);
+      setSubtasks(task.subtasks || []);
     } else {
       resetForm();
     }
-  }, [editingTask, isTaskModalOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingTaskId, isTaskModalOpen]);
 
   const resetForm = () => {
     setTitle('');

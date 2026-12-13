@@ -141,40 +141,6 @@ export function GlobalAddModal() {
     handleClose();
   };
 
-  const TagEditor = ({
-    label, tags, input, onInputChange, onAdd, onRemove,
-  }: {
-    label: string; tags: string[]; input: string;
-    onInputChange: (v: string) => void; onAdd: () => void; onRemove: (t: string) => void;
-  }) => (
-    <div>
-      <label className="block text-xs font-medium text-slate-400 mb-1.5">{label}</label>
-      <div className="flex gap-2 mb-2">
-        <input
-          className={inputCls}
-          value={input}
-          onChange={(e) => onInputChange(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onAdd(); } }}
-          placeholder="Add a tag and press Enter…"
-        />
-        <button type="button" onClick={onAdd} className="px-3 rounded-xl bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 transition-all flex-shrink-0">
-          <Plus className="h-4 w-4" />
-        </button>
-      </div>
-      {tags.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {tags.map((t) => (
-            <span key={t} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
-              <TagIcon className="h-3 w-3" />
-              {t}
-              <button type="button" onClick={() => onRemove(t)} className="hover:text-red-400 transition-colors">×</button>
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
       <AnimatePresence>
@@ -404,4 +370,49 @@ export function GlobalAddModal() {
       </AnimatePresence>
     </div>
   );
+}
+
+/**
+ * The tag field.
+ *
+ * This was declared inside the modal's render body, so its component *identity*
+ * changed on every render. React compares element types by identity, so each
+ * keystroke that updated the parent's state unmounted and remounted the input —
+ * the value survived in the parent but the DOM node, and with it the caret and the
+ * focus, did not. Typing "revision" took eight clicks.
+ */
+function TagEditor({
+  label, tags, input, onInputChange, onAdd, onRemove,
+}: {
+  label: string; tags: string[]; input: string;
+  onInputChange: (v: string) => void; onAdd: () => void; onRemove: (t: string) => void;
+}) {
+  return (
+  <div>
+    <label className="block text-xs font-medium text-slate-400 mb-1.5">{label}</label>
+    <div className="flex gap-2 mb-2">
+      <input
+        className={inputCls}
+        value={input}
+        onChange={(e) => onInputChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onAdd(); } }}
+        placeholder="Add a tag and press Enter…"
+      />
+      <button type="button" onClick={onAdd} className="px-3 rounded-xl bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 transition-all flex-shrink-0">
+        <Plus className="h-4 w-4" />
+      </button>
+    </div>
+    {tags.length > 0 && (
+      <div className="flex flex-wrap gap-2">
+        {tags.map((t) => (
+          <span key={t} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
+            <TagIcon className="h-3 w-3" />
+            {t}
+            <button type="button" onClick={() => onRemove(t)} className="hover:text-red-400 transition-colors">×</button>
+          </span>
+        ))}
+      </div>
+    )}
+  </div>
+);
 }
