@@ -264,7 +264,7 @@ export function DashboardView() {
                   </span>
                   <span className="text-[13px] text-slate-100 truncate flex-1">{c.label}</span>
                   {c.live && (
-                    <span className="text-[9.5px] uppercase tracking-wider text-cyan-300 bg-cyan-500/15 px-1.5 py-0.5 rounded">
+                    <span className="text-[10px] uppercase tracking-wider text-cyan-200 bg-cyan-500/20 px-1.5 py-0.5 rounded">
                       now
                     </span>
                   )}

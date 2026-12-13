@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 const MOODS = [
   { label: 'Sad', color: 'text-blue-400/80 border-blue-500/30 bg-blue-500/10' },
   { label: 'Reflective', color: 'text-amber-300/80 border-amber-500/30 bg-amber-500/10' },
-  { label: 'Silent', color: 'text-slate-400/80 border-slate-500/30 bg-slate-500/10' },
+  { label: 'Silent', color: 'text-slate-300/90 border-slate-400/40 bg-slate-500/15' },
   { label: 'Deep', color: 'text-violet-400/80 border-violet-500/30 bg-violet-500/10' },
 ] as const;
 
@@ -227,10 +227,10 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                 <h2 className="text-2xl font-light tracking-[0.2em] text-slate-100 flex items-center gap-3">
                   <Moon className="h-5 w-5 text-slate-600" /> SilentBoy
                 </h2>
-                <p className="text-[11px] text-slate-600 mt-1.5 tracking-[0.3em] uppercase">
+                <p className="text-[11px] text-slate-400 mt-1.5 tracking-[0.3em] uppercase">
                   deep writing · lyrics · poetry
                 </p>
-                <p className="text-[11px] text-slate-500 mt-2 tabular-nums">
+                <p className="text-[11px] text-slate-400 mt-2 tabular-nums">
                   {pieces.length} piece{pieces.length === 1 ? '' : 's'} · {totalWords.toLocaleString()}{' '}
                   words
                 </p>
@@ -254,7 +254,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                   className="flex items-center gap-2 h-9 px-4 text-sm border border-slate-800 rounded-full text-slate-400 hover:text-slate-100 hover:border-slate-600 transition-all"
                 >
                   <Plus className="h-4 w-4" /> New Piece
-                  <kbd className="text-[10px] text-slate-600 border border-slate-800 rounded px-1">
+                  <kbd className="text-[10px] text-slate-400 border border-slate-700 rounded px-1">
                     ⌘N
                   </kbd>
                 </button>
@@ -310,16 +310,19 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                         >
                           {piece.content}
                         </p>
-                        <div className="mt-4 flex items-center gap-2.5 text-[10px] text-slate-600 tracking-wider tabular-nums">
+                        {/* The metadata was slate-600 at 10px — the date and word count
+                            of a piece you cannot identify at a glance. The screen is
+                            meant to be calm, not unreadable. */}
+                        <div className="mt-4 flex items-center gap-2.5 text-[10.5px] text-slate-400 tracking-wider tabular-nums">
                           <span>
                             {new Date(piece.date).toLocaleDateString('en-GB', {
                               day: 'numeric',
                               month: 'short',
                             })}
                           </span>
-                          <span className="text-slate-600">·</span>
+                          <span className="text-slate-500">·</span>
                           <span>{words} words</span>
-                          <span className="text-slate-600">·</span>
+                          <span className="text-slate-500">·</span>
                           <span>{readingTime(Math.max(1, Math.round(words / 200)))}</span>
                         </div>
                       </button>
@@ -361,7 +364,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
               </div>
             )}
 
-            <p className="mt-14 text-center text-[10px] text-slate-600 tracking-[0.25em] tabular-nums">
+            <p className="mt-14 text-center text-[10.5px] text-slate-500 tracking-[0.25em] tabular-nums">
               {monthName} · esc to leave
             </p>
           </motion.div>
@@ -388,7 +391,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
               >
                 <Pencil className="h-3.5 w-3.5" /> Edit
               </button>
-              <span className="ml-auto text-[10px] text-slate-500 tracking-widest tabular-nums">
+              <span className="ml-auto text-[10.5px] text-slate-400 tracking-widest tabular-nums">
                 esc to go back
               </span>
             </div>
@@ -409,7 +412,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
             >
               {reading.content}
             </p>
-            <p className="mt-8 text-[10px] text-slate-500 tracking-widest tabular-nums">
+            <p className="mt-8 text-[10.5px] text-slate-400 tracking-widest tabular-nums">
               {new Date(reading.date).toLocaleDateString('en-GB', {
                 weekday: 'long',
                 day: 'numeric',

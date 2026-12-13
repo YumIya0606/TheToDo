@@ -57,25 +57,35 @@ const theme = useUIStore((s) => s.theme);
         </div>
       </header>
 
-      {/* Series tabs */}
-      <div className="flex gap-3">
+      {/* Series tabs — a segmented control, so they read as a switch and not as two
+          more dashboard cards. Each label subscribes to its own series: reading both
+          with `getState()` during render meant the inactive tab's counter went stale
+          whenever the Quick Capture overlay changed it. */}
+      <div
+        role="tablist"
+        aria-label="Booster series"
+        className={cn(
+          'inline-flex gap-1 p-1 rounded-2xl border',
+          light ? 'bg-slate-100 border-slate-200' : 'bg-[#060f1c] border-white/10'
+        )}
+      >
         {TABS.map((t) => {
-          const s = useBoosterStore.getState().series.find((x) => x.id === t.id);
+          const s = useBoosterStore((state) => state.series.find((x) => x.id === t.id));
           const st = boosterStats(s);
           const active = tab === t.id;
           return (
             <button
               key={t.id}
+              role="tab"
+              aria-selected={active}
               onClick={() => setTab(t.id)}
               className={cn(
-                'btn-press relative flex-1 max-w-xs flex items-center gap-3 px-5 py-4 rounded-2xl border transition-all duration-300',
+                'btn-press relative flex items-center gap-2.5 px-4 py-2.5 rounded-xl transition-all duration-200',
                 active
-                  ? t.id === 'speed'
-                    ? 'bg-cyan-500/10 border-cyan-500/40 shadow-[0_0_24px_-8px_rgba(34,211,238,0.5)]'
-                    : 'bg-violet-500/10 border-violet-500/40 shadow-[0_0_24px_-8px_rgba(139,92,246,0.5)]'
-                  : light
-                    ? 'bg-white border-slate-200 hover:border-slate-300'
-                    : 'bg-white/[0.03] border-white/10 hover:border-white/25'
+                  ? light
+                    ? 'bg-white shadow-sm border border-slate-200'
+                    : 'bg-white/[0.09] border border-white/15'
+                  : 'border border-transparent hover:bg-white/[0.05]'
               )}
             >
               <t.icon className={cn(
@@ -341,7 +351,7 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
                 value={rangeFrom}
                 onChange={(e) => setRangeFrom(e.target.value)}
                 inputMode="numeric"
-                placeholder="100"
+                placeholder="From"
                 aria-label="First episode in the range"
                 title="First episode"
 
@@ -355,7 +365,7 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
                 value={rangeTo}
                 onChange={(e) => setRangeTo(e.target.value)}
                 inputMode="numeric"
-                placeholder="210"
+                placeholder="To"
                 aria-label="Last episode in the range"
                 title="Last episode"
 
@@ -365,14 +375,16 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
                 )}
               />
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            {/* Six presets in three columns, so the last one is never orphaned on a
+                line of its own. */}
+            <div className="grid grid-cols-3 gap-1.5">
               {DURATION_PRESETS.map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setRangeMinutes(m)}
                   className={cn(
-                    'px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors',
+                    'px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors text-center tabular-nums',
                     rangeMinutes === m
                       ? light ? 'bg-cyan-100 text-cyan-700 border-cyan-300' : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
                       : light
@@ -394,7 +406,7 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
                   : light ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white/5 text-slate-600 cursor-not-allowed'
               )}
             >
-              Mark #{rangeFrom || '…'}–#{rangeTo || '…'} as watched
+              {rangeValid ? `Mark #${rangeFrom}–#${rangeTo} as watched` : 'Mark a range as watched'}
             </button>
           </form>
         </div>
@@ -442,7 +454,7 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
                   light ? 'text-slate-400 hover:text-cyan-600' : 'text-slate-500 hover:text-cyan-300'
                 )}
               >
-                {st.total} episodes · fix count
+                {st.total} episodes · change count
               </button>
             )}
           </div>

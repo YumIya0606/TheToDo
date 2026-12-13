@@ -162,10 +162,21 @@ if (grid) {
    * pins a particular technique stops the code from getting better and says
    * nothing about the property it was protecting.
    */
+  /**
+   * The grid must lay every tile out in one rhythm.
+   *
+   * An earlier version checked for `content-visibility`, which was the technique of
+   * the day and also the bug: it reserved one tile's height for a row that could
+   * wrap, so the rows were drawn on top of each other. Then it checked for row
+   * chunking, which produced a second bug — 24 tiles per chunk rarely fill a whole
+   * number of lines, so every chunk ended in a ragged partial row. What actually
+   * matters is that the tiles are laid out by one grid and that each one is still
+   * memoised, which the checks above pin.
+   */
   add(
-    'booster tiles are rendered in bounded chunks',
-    /const PER_ROW\s*=\s*\d+/.test(grid) && /episodes\.slice\(i, i \+ PER_ROW\)/.test(grid),
-    'the booster grid no longer chunks its rows, so every tile is laid out together'
+    'booster tiles are laid out by a single grid',
+    /gridTemplateColumns/.test(grid) && !/contentVisibility/.test(grid) && !/PER_ROW/.test(grid),
+    'the booster grid went back to per-row layout tricks or a chunked grid'
   );
   add(
     'booster tile props unchanged',

@@ -63,7 +63,11 @@ export function StudyPointerBanner({
               light ? 'text-cyan-800' : 'text-cyan-200'
             )}
           >
-            Next: {pointer.kind === 'speed' ? 'Speed' : pointer.kind === 'theory' ? 'Theory' : 'Booster'}
+            {/* "Next:" implied the next one *you* have to watch, which read as a bug
+                next to "0 of 320 watched" while the banner pointed at EP 307. It is
+                what the channel assigned, so it says that. */}
+            The channel says:{' '}
+            {pointer.kind === 'speed' ? 'Speed' : pointer.kind === 'theory' ? 'Theory' : 'Booster'}
             {pointer.episode != null ? ` EP ${pointer.episode}` : ''}
           </span>
           {pointer.tute && (

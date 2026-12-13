@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { BoosterEpisode } from '@/stores/boosterStore';
@@ -73,14 +73,6 @@ const Chip = memo(function Chip({ num, minutes, watched, missed, selected, light
  * recomposite as it scrolls. Roughly twenty rows is the same work turned around
  * twenty times instead of four hundred and sixty.
  */
-/**
- * Episodes per chunk.
- *
- * Each chunk is laid out as its own grid, so the count only decides how much DOM
- * is walked at once — it no longer has to match the number of tiles that fit on a
- * line.
- */
-const PER_ROW = 24;
 
 /** The "+" tile — sits right after the last episode, expands into a length picker. */
 function AddTile({
@@ -140,61 +132,44 @@ interface GridProps {
 export const BoosterGrid = memo(function BoosterGrid({
   episodes, highest, light, size = 'md', selected, onSelect, onAdd,
 }: GridProps) {
-  // One pass to chunk by row, rather than slicing inside the render.
-  const rows = useMemo(() => {
-    const out: BoosterEpisode[][] = [];
-    for (let i = 0; i < episodes.length; i += PER_ROW) {
-      out.push(episodes.slice(i, i + PER_ROW));
-    }
-    return out;
-  }, [episodes]);
+  const width = size === 'sm' ? '34px' : '40px';
 
   return (
-    <div className="flex flex-col gap-1.5">
-      {rows.map((row, r) => (
-        <div
-          key={r}
-          // A real grid, not `flex flex-wrap` with a guessed row height.
-          //
-          // This carried `content-visibility: auto` with an intrinsic size of one
-          // tile, and the row was `flex-wrap`. At the default window that happened
-          // to be one line, so it looked right; at 800x600 the 24 tiles wrapped to
-          // two lines while the browser still reserved one line, and the rows were
-          // drawn on top of each other — 365 episode tiles overlapping, numbers
-          // unreadable. A fixed column count per row removes the guesswork, and the
-          // chunking alone is what keeps the work bounded.
-          style={{
-            gridTemplateColumns: `repeat(auto-fill, ${size === 'sm' ? '34px' : '40px'})`,
-          }}
-          className="grid gap-1.5 justify-start"
-        >
-          {row.map((e) => (
-            <Chip
-              key={e.num}
-              num={e.num}
-              minutes={e.minutes}
-              watched={e.watched}
-              missed={highest > 0 && !e.watched && e.num < highest}
-              selected={selected === e.num}
-              light={light}
-              size={size}
-              onSelect={onSelect}
-            />
-          ))}
-          {/* The "+" tile follows the last episode, so it lives on the last row. */}
-          {onAdd && r === rows.length - 1 && (
-            <AddTile light={light} size={size} onAdd={onAdd} />
-          )}
-        </div>
+    /**
+     * One grid, not one grid per chunk.
+     *
+     * Each chunk used to be its own `display: grid`, with a fixed 24 episodes per
+     * chunk. The column count is whatever fits, so 24 tiles rarely filled a whole
+     * number of lines — every chunk ended in a ragged partial row, and the grid
+     * read as if some rows were dimmed or missing. A single grid lays every tile
+     * out in the same rhythm however wide the window is.
+     *
+     * The tiles are memoised individually and every row is the same two elements,
+     * so a change to one episode still costs one tile: the chunking was only ever
+     * there for `content-visibility`, which was itself the bug (it reserved one
+     * tile's height for a row that could wrap to two, and drew the rows on top of
+     * each other at a narrow window).
+     */
+    <div
+      style={{ gridTemplateColumns: `repeat(auto-fill, ${width})` }}
+      className="grid gap-1.5 justify-start"
+    >
+      {episodes.map((e) => (
+        <Chip
+          key={e.num}
+          num={e.num}
+          minutes={e.minutes}
+          watched={e.watched}
+          missed={highest > 0 && !e.watched && e.num < highest}
+          selected={selected === e.num}
+          light={light}
+          size={size}
+          onSelect={onSelect}
+        />
       ))}
-      {/* A grid with no episodes still needs somewhere for "+", or a new series
-          could not be started at all. */}
-      {onAdd && rows.length === 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          <AddTile light={light} size={size} onAdd={onAdd} />
-        </div>
-      )}
-      {/* The tiles are fixed-width, so the grid above must not stretch them. */}
+      {/* The "+" tile follows the last episode. It is also the only thing on the
+          grid when a series has none, so a new series can always be started. */}
+      {onAdd && <AddTile light={light} size={size} onAdd={onAdd} />}
     </div>
   );
 });

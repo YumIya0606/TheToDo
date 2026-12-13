@@ -244,10 +244,16 @@ async function waitFor(cdp, expression, timeoutMs) {
     const fileUrl = 'file:///' + sheetPath.split(path.sep).join('/');
     await cdp.send('Page.navigate', { url: fileUrl });
     await sleep(2500);
+    // Ask the page how tall it actually is. The height used to be estimated from
+    // the column count and a fudge factor, so the last row was cropped — and a
+    // cropped row reads as "this screen is cut off" when the screen is fine.
+    const sheetHeight = await cdp.eval(
+      'Math.ceil(document.querySelector("main").getBoundingClientRect().height)'
+    );
     const shot = await cdp.send('Page.captureScreenshot', {
       format: 'png',
       captureBeyondViewport: true,
-      clip: { x: 0, y: 0, width: WIDTH, height: Math.ceil((names.length / 4) * (WIDTH / 4) * 0.66) + 60, scale: 1 },
+      clip: { x: 0, y: 0, width: WIDTH, height: Math.max(200, sheetHeight), scale: 1 },
     }).catch(() => null);
     if (shot) {
       const file = path.join(OUT, '_sheet.png');
