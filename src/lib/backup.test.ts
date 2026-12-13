@@ -129,6 +129,18 @@ describe('backup restore', () => {
     expect(parsed.state.tasks[0].id).toBe('legacy');
   });
 
+  it('accepts a backup of only the newer sections', () => {
+    // The import screen used to test five section names and reject anything else as
+    // "Invalid file format" — including a planner-only or tags-only backup, which
+    // restoreBackupData handles perfectly well.
+    localStorage.clear();
+    const onlyPlanner: Partial<BackupData> = {
+      planner: { state: { commitments: [{ id: 'p1', label: 'Physics', startTime: '09:00', endTime: '11:00', days: [1] }] }, version: 0 },
+    };
+    const { restored } = restoreBackupData(onlyPlanner);
+    expect(restored).toContain('thetodo-planner-storage');
+  });
+
   it('does not blank a store the backup did not contain', () => {
     const partial: Partial<BackupData> = { tasks: { state: { tasks: [] }, version: 0 } };
     restoreBackupData(partial);

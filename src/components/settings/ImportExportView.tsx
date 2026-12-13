@@ -50,7 +50,16 @@ export function ImportExportView() {
       reader.onload = (e) => {
         try {
           const data = JSON.parse(e.target?.result as string);
-          if (data && (data.tasks || data.notes || data.diary || data.automation || data.settings)) {
+          // Every section the app can restore counts. This list used to name five
+          // of the nine, so a backup of the planner — or of the boosters, the tags or
+          // the study history — was rejected as "Invalid file format" by the screen
+          // whose own restore function handles all of them.
+          const SECTIONS = [
+            'tasks', 'notes', 'diary', 'automation', 'settings',
+            'planner', 'boosters', 'focus', 'tags', 'engine',
+          ] as const;
+          const hasSomething = data && SECTIONS.some((k) => data[k] !== undefined && data[k] !== null);
+          if (hasSomething) {
             restoreBackupData(data);
             setStatus({ type: 'success', message: 'Data imported successfully! Refreshing...' });
             setTimeout(() => window.location.reload(), 1500);
