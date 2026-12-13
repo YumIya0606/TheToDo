@@ -73,6 +73,24 @@
   }
 
   /**
+   * The document fills the viewport, so the app shell can be sized in percentages.
+   *
+   * The shell used `w-screen h-screen`, which is `100vw`/`100vh`. Under the
+   * interface scale — which is applied as `zoom` on the document element, because
+   * hundreds of explicit pixel measurements would otherwise overflow their boxes —
+   * `100vw` is resolved against the *unzoomed* viewport and then zoomed again. At
+   * 130% that made the app about 380px wider than the window, so the right-hand
+   * column of every screen was cut off. A percentage resolves against the zoomed
+   * container and is correct at any scale.
+   */
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+  }
+
+  /**
    * The two "quiet" greys, raised so quiet is still readable.
    *
    * `text-slate-500` is the app's secondary-text token and it is on every screen.

@@ -325,8 +325,10 @@ export function TagsView() {
                         }`}
                   </p>
 
-                  {/* What it looks like */}
-                  <div className="mt-3 flex items-center gap-1" aria-label="Change colour">
+                  {/* What it looks like. `shrink-0` matters: the swatches are flex
+                      children with no basis, so at a high interface scale (or a
+                      narrow window) they were squeezed to 5px wide click targets. */}
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Change colour">
                     {TAG_PALETTE.map((c) => (
                       <button
                         key={c}
@@ -335,7 +337,7 @@ export function TagsView() {
                         aria-checked={color === c}
                         aria-label={`Make ${displayTag(tag.name)} this colour`}
                         className={cn(
-                          'h-4 w-4 rounded bg-gradient-to-br transition-transform',
+                          'h-5 w-5 shrink-0 rounded bg-gradient-to-br transition-transform',
                           c,
                           color === c ? 'ring-2 ring-white scale-110' : 'hover:scale-110'
                         )}

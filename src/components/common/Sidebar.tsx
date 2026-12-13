@@ -77,7 +77,7 @@ export function Sidebar() {
 
   return (
     <aside className={cn(
-      "sidebar-container w-64 flex flex-col h-screen fixed left-0 top-0 z-40 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+      "sidebar-container w-64 flex flex-col h-full fixed left-0 top-0 z-40 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
       currentView === 'silentboy'
         ? "bg-black/90 backdrop-blur-xl border-r border-white/10"
         : theme === 'dark' 

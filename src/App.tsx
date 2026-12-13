@@ -688,7 +688,7 @@ function App() {
     // which are very different bugs and impossible to tell apart from the text
     // alone. It costs one attribute and nothing reads it in the app.
     <div data-view={currentView} className={cn(
-      "flex h-screen w-screen font-sans selection:bg-cyan-500/30 overflow-hidden transition-colors duration-500 relative",
+      "flex h-full w-full font-sans selection:bg-cyan-500/30 overflow-hidden transition-colors duration-500 relative",
       isSilentMode || isSilentBoy
         ? "bg-[#000000] text-white"
         : theme === 'dark' 

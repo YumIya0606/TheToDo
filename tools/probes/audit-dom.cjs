@@ -35,6 +35,7 @@ const flag = (n, d) => {
 const URL = process.env.VITE_URL || 'http://localhost:5173/';
 const WIDTH = Number(flag('width', 1280));
 const HEIGHT = Number(flag('height', 800));
+const ZOOM = Number(flag('zoom', 1));
 const PORT = 9222 + ((process.pid + 173) % 400);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -259,6 +260,7 @@ const AUDIT = (w, h) => `(() => {
     await cdp.eval('window.__adoc = 1; "x"').catch(() => {});
     await cdp.send('Page.navigate', { url: URL });
     await waitFor(cdp, `typeof window.__adoc === 'undefined' && [...document.querySelectorAll('button')].length > 10`, 15000);
+    if (ZOOM !== 1) await cdp.eval(`document.documentElement.style.zoom = '${ZOOM}'; 'zoomed'`);
     await sleep(700);
 
     if (view.focus) {

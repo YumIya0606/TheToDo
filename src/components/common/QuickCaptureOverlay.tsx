@@ -162,7 +162,7 @@ export function QuickCaptureOverlay() {
   };
 
   return (
-    <div className="w-screen h-screen relative select-none">
+    <div className="w-full h-full relative select-none">
       {/*
         Full menu — anchored at the window's top-right corner (the same spot the
         mini shape occupies), so scaling it about that corner makes the menu look
