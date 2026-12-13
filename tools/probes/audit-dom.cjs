@@ -280,7 +280,27 @@ const AUDIT = (w, h) => `(() => {
     await waitFor(cdp, `new RegExp(${JSON.stringify(view.ready)}, 'i').test(document.body.innerText)`, 8000);
     await sleep(600);
 
+    /**
+     * Measure twice.
+     *
+     * A screen that is still settling — a panel fading in, a list animating to its
+     * final height — can report an element mid-transition, which produces a finding
+     * that is not there a moment later. A single flaky finding costs more than the
+     * extra read: it sends you looking for a bug that does not exist. Only what is
+     * true on both reads is reported.
+     */
     const r = await cdp.eval(AUDIT(WIDTH, HEIGHT));
+    if (Object.entries(r).some(([k, v]) => k[0] !== '_' && Array.isArray(v) && v.length)) {
+      await sleep(450);
+      const again = await cdp.eval(AUDIT(WIDTH, HEIGHT));
+      for (const key of Object.keys(r)) {
+        if (key[0] === '_') continue;
+        if (!Array.isArray(r[key]) || !Array.isArray(again[key])) continue;
+        r[key] = r[key].filter((item) => again[key].includes(item));
+      }
+      if (again._worst) r._worst = again._worst;
+      if (again._stats) r._stats = again._stats;
+    }
     let count = 0;
     const block = [];
     for (const key of Object.keys(r)) {

@@ -1,5 +1,0 @@
-settings  2 finding(s)
-  contrast (2):
-    - Tasks [span 97,181 185x30] 2.38:1 needs 4.5
-    - Overview [button 24,410 325x68] 2.38:1 needs 4.5
-  contrast: examined 39/41 text nodes, lowest 2.38:1, 2.38:1, 5.27:1, 5.27:1

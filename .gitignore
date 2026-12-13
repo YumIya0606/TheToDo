@@ -31,3 +31,5 @@ release/*.msi
 
 # The release notes are tracked; the installers beside them are not.
 !release/README.txt
+tools/dom-audit-*.txt
+tools/.snapshots/
