@@ -59,10 +59,29 @@ export function DashboardView() {
     () => open.filter((t) => t.dueDate === today).length,
     [open, today]
   );
-  const overdue = useMemo(
-    () => open.filter((t) => t.dueDate && t.dueDate < today).length,
-    [open, today]
-  );
+  /**
+   * Overdue, split into what still deserves attention and what has simply aged.
+   *
+   * Class work is a record of a specific day, so a paper from six weeks ago is not
+   * a task any more — it is history. Counting it as "overdue" turned the screen
+   * into a wall of nineteen red items that nobody was ever going to tick, which
+   * teaches the student to ignore the number entirely. A week is the line.
+   */
+  const { overdue, staleOverdue } = useMemo(() => {
+    const stale = (t: { dueDate?: string; origin?: string }) => {
+      if (!t.dueDate || !t.dueDate) return false;
+      const cutoff = shiftDays(today, -7);
+      return t.origin === 'class' && t.dueDate < cutoff;
+    };
+    let recent = 0;
+    let older = 0;
+    for (const t of open) {
+      if (!t.dueDate || t.dueDate >= today) continue;
+      if (stale(t)) older += 1;
+      else recent += 1;
+    }
+    return { overdue: recent, staleOverdue: older };
+  }, [open, today]);
 
   /** Minutes recorded today across every subject, plus the session in progress. */
   const studiedToday = useMemo(() => {
@@ -118,7 +137,7 @@ export function DashboardView() {
 
   const stats = [
     { label: 'Due today', value: dueToday, icon: Clock, color: 'text-cyan-300', to: 'list' as const, tone: 'cyan' },
-    { label: 'Overdue', value: overdue, icon: AlertTriangle, color: overdue > 0 ? 'text-rose-300' : 'text-slate-400', to: 'list' as const, tone: overdue > 0 ? 'rose' : 'plain' },
+    { label: overdue > 0 ? 'Overdue' : 'Overdue', value: overdue, sub: staleOverdue > 0 ? `+${staleOverdue} older` : undefined, icon: AlertTriangle, color: overdue > 0 ? 'text-rose-300' : 'text-slate-400', to: 'list' as const, tone: overdue > 0 ? 'rose' : 'plain' },
     { label: 'In progress', value: tasks.filter((t) => t.status === 'in_progress').length, icon: Sparkles, color: 'text-blue-300', to: 'kanban' as const, tone: 'cyan' },
     { label: 'Done', value: tasks.filter((t) => t.status === 'completed').length, icon: CheckCircle2, color: 'text-emerald-300', to: 'list' as const, tone: 'plain' },
   ];
@@ -126,6 +145,9 @@ export function DashboardView() {
   const filteredTasks = useMemo(
     () =>
       tasks
+        // Aged class work is not "next", whatever the filter says. It is still in
+        // the task list, and the note below says how many and where.
+        .filter((t) => !(t.origin === 'class' && t.dueDate && t.dueDate < shiftDays(today, -7)))
         .filter((t) => filter === 'all' || (filter === 'urgent' ? t.priority === 'urgent' : t.status === filter))
         // What needs attention first: dated before undated, then by due date.
         .sort((a, b) => {
@@ -135,7 +157,7 @@ export function DashboardView() {
           return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         })
         .slice(0, 6),
-    [tasks, filter]
+    [tasks, filter, today]
   );
 
   const startOnTask = (taskId: string, category?: string) => {
@@ -217,7 +239,12 @@ export function DashboardView() {
               <span className="text-slate-300 text-[11.5px] font-medium tracking-wide">{stat.label}</span>
               <stat.icon className={cn('icon-pop h-4 w-4', stat.color)} />
             </div>
-            <div className="text-2xl font-bold text-white tabular-nums leading-none">{stat.value}</div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold text-white tabular-nums leading-none">{stat.value}</span>
+              {'sub' in stat && stat.sub && (
+                <span className="text-[10px] text-amber-300/90">{stat.sub}</span>
+              )}
+            </div>
           </button>
         ))}
       </div>
@@ -304,6 +331,17 @@ export function DashboardView() {
               ))}
             </div>
           </div>
+
+          {staleOverdue > 0 && (
+            <p className="text-[11px] text-amber-300/85 px-1">
+              {staleOverdue} older class task{staleOverdue === 1 ? '' : 's'} left out — they are
+              past their week. Clear them from{' '}
+              <button onClick={() => setView('list')} className="underline hover:text-amber-200">
+                the task list
+              </button>
+              .
+            </p>
+          )}
 
           {filteredTasks.length === 0 ? (
             <div className="text-center py-12 rounded-2xl border border-dashed border-cyan-900/30 bg-[#0f2442]/20">
@@ -461,6 +499,13 @@ export function DashboardView() {
       </div>
     </div>
   );
+}
+
+/** Shift a YYYY-MM-DD key by a number of days, without a timezone round-trip. */
+function shiftDays(iso: string, days: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
 /** A greeting that matches the hour, so the first line is not a label. */
