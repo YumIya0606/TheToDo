@@ -529,18 +529,26 @@ export function pendingMessageCount(): number {
 /**
  * Clear the understanding of anything that has fallen out of the window.
  *
- * Without this, widening and narrowing the window leaves stale analysis behind and
- * the export can still surface a class from six weeks ago as if it were current.
- * The messages themselves are never deleted.
+ * Narrowing the window has to free what was read outside it, or a student ticking
+ * "last 7 days" keeps a database of six weeks of readings and the cache lookups
+ * that go with them.
+ *
+ * What it deliberately does *not* do is delete events. An event is a fact about a
+ * calendar, not about the reading window, and the projection already filters by
+ * `event_date`, so a class from a three-week-old message that is still ahead is
+ * correctly kept — the class is this week even if the message announcing it is not.
+ * The cross-check verdicts go, because a verdict on an analysis that no longer
+ * exists cannot be shown and cannot be gained from. Messages are never deleted.
  */
 export function pruneAnalysisToWindow(days = windowDays): number {
-  const res = db
-    .prepare(
-      `DELETE FROM analysis
-       WHERE message_id IN (SELECT id FROM messages WHERE date < ?)`,
-    )
-    .run(windowStartSec(days));
-  return Number(res.changes ?? 0);
+  const start = windowStartSec(days);
+  const outOfWindow = `message_id IN (SELECT id FROM messages WHERE date < ?)`;
+  const removed = db.transaction(() => {
+    db.prepare(`DELETE FROM crosscheck WHERE ${outOfWindow}`).run(start);
+    const res = db.prepare(`DELETE FROM analysis WHERE ${outOfWindow}`).run(start);
+    return Number(res.changes ?? 0);
+  });
+  return removed();
 }
 
 /** Messages in the window, oldest first — the order the student actually needs. */

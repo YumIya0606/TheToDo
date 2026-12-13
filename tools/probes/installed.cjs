@@ -35,13 +35,21 @@ const ZOOM = flag('zoom', null);
 const SHOT = flag('shot', null);
 const HEALTH = args.includes('--health');
 
-/** One page target, by label. The overlay window is a separate document. */
-async function pickTarget(want = 'http://tauri.localhost/') {
+/**
+ * The main window, not the overlay.
+ *
+ * A packaged build serves the front end from `http://tauri.localhost/`; a binary
+ * from a bare `cargo build --release` has no embedded assets and points at the Vite
+ * dev server instead. Both are the main window, so match either and skip the
+ * overlay's `#/quick-capture` document.
+ */
+async function pickTarget() {
   const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-  const page = list.find((t) => t.type === 'page' && t.url === want);
+  const pages = list.filter((t) => t.type === 'page');
+  const page = pages.find((t) => t.url === 'http://tauri.localhost/') || pages.find((t) => !t.url.includes('#/'));
   if (!page) {
     throw new Error(
-      `No WebView2 page at ${want}. Start the app with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=${PORT}".`
+      `No WebView2 window on port ${PORT}. Start the app with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=${PORT}".`
     );
   }
   return page;
