@@ -86,6 +86,31 @@ async function connect(port) {
   throw new Error('could not reach a page target');
 }
 
+/**
+ * Wait for the screen's motion to finish before measuring it.
+ *
+ * framer-motion fades and slides panels in through the Web Animations API, and a
+ * fixed delay is a guess. Asking the browser when it has finished is not — and a
+ * measurement taken mid-fade produced findings that no rerun could reproduce.
+ */
+async function settleMotion(cdp, timeoutMs = 2500) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const done = await cdp
+      .eval(
+        `(() => {
+          const running = document.getAnimations().filter(
+            (a) => a.playState === 'running' && (a.effect?.getComputedTiming?.().endTime ?? 0) > 0
+          );
+          return running.length === 0;
+        })()`
+      )
+      .catch(() => true);
+    if (done) return;
+    await sleep(80);
+  }
+}
+
 async function waitFor(cdp, expr, ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -278,7 +303,8 @@ const AUDIT = (w, h) => `(() => {
       })()`);
     }
     await waitFor(cdp, `new RegExp(${JSON.stringify(view.ready)}, 'i').test(document.body.innerText)`, 8000);
-    await sleep(600);
+    await settleMotion(cdp);
+    await sleep(200);
 
     /**
      * Measure twice.

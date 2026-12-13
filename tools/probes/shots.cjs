@@ -118,6 +118,35 @@ async function connect(port) {
   throw new Error('could not reach a page target');
 }
 
+
+/**
+ * Wait for the screen's motion to finish before capturing it.
+ *
+ * Cards and panels fade and slide in with framer-motion, which uses the Web
+ * Animations API. Capturing at a fixed delay after the screen's text appears
+ * caught some of them half-transparent — the SilentBoy cards, for instance, came
+ * out looking like a broken, unreadable screen that was in fact mid-fade. The
+ * browser will say exactly when the motion is done, so ask it rather than guess a
+ * delay.
+ */
+async function settleMotion(cdp, timeoutMs = 2500) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const done = await cdp
+      .eval(
+        `(() => {
+          const running = document.getAnimations().filter(
+            (a) => a.playState === 'running' && (a.effect?.getComputedTiming?.().endTime ?? 0) > 0
+          );
+          return running.length === 0;
+        })()`
+      )
+      .catch(() => true);
+    if (done) return;
+    await sleep(80);
+  }
+}
+
 async function waitFor(cdp, expression, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -202,7 +231,8 @@ async function waitFor(cdp, expression, timeoutMs) {
     }
 
     await waitFor(cdp, `new RegExp(${JSON.stringify(view.ready)}, 'i').test(document.body.innerText)`, 8000);
-    await sleep(700);
+    await sleep(250);
+    await settleMotion(cdp);
 
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     const file = path.join(OUT, `${name}.png`);
