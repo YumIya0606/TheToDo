@@ -115,7 +115,18 @@ async function waitFor(cdp, expr, ms) {
   await cdp.send('Page.navigate', { url: URL });
   await waitFor(cdp, `typeof window.__domDoc === 'undefined' && [...document.querySelectorAll('button')].length > 10`, 15000);
 
-  if (view.nav) {
+  if (view.focus) {
+    // Focus Mode is its own full-window mode, reached from the sidebar rail
+    // rather than a nav item, so it needs its own way in.
+    await cdp.eval(`
+      (() => {
+        const b = [...document.querySelectorAll('button')].find(
+          (x) => (x.getAttribute('title') || '') === 'Focus Mode');
+        if (b) b.click();
+        return Boolean(b);
+      })()`);
+    await waitFor(cdp, `new RegExp(${JSON.stringify(view.ready)}, 'i').test(document.body.innerText)`, 8000);
+  } else if (view.nav) {
     await cdp.eval(`
       (() => {
         const want = ${JSON.stringify(view.nav)};
@@ -160,7 +171,7 @@ async function waitFor(cdp, expr, ms) {
           box: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
           text: (el.innerText || '').slice(0, 60).replace(/\\s+/g, ' '),
           color: cs.color, bg: cs.backgroundColor, fs: cs.fontSize, lh: cs.lineHeight };
-      }).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n---\n');
+      }).map((x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 1))).join('\\n---\\n');
     })()
   `;
   console.log(await cdp.eval(expr));

@@ -58,15 +58,47 @@ const SEED = {
     },
     version: 0,
   },
-  'thetodo-note-storage': {
+  // The key is the store's persist name, not a guess: seeding `thetodo-note-storage`
+  // silently did nothing and every screenshot then "proved" that Notes was empty.
+  'thetodo-notes': {
     state: {
       notes: [
-        { id: 'n1', title: 'Oscillations formula sheet', content: '<p>SHM: T = 2&pi;&radic;(m/k)</p>',
-          folder: 'Physics', tags: ['formula'], isPinned: true, createdAt: '', updatedAt: '' },
-        { id: 'n2', title: 'Tute 12 questions I keep missing', content: '<p>Q27, Q30</p>',
-          folder: 'Physics', tags: ['tute'], isPinned: false, createdAt: '', updatedAt: '' },
+        { id: 'n1', title: 'Oscillations formula sheet',
+          content: '<p>SHM: T = 2&pi;&radic;(m/k)</p><p>v = &omega;&radic;(A&sup2; &minus; x&sup2;)</p>',
+          folder: 'Physics', tags: ['formula'], createdAt: '2026-11-02T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z' },
+        { id: 'n2', title: 'Tute 12 questions I keep missing',
+          content: '<p>Q27 integration, Q30 projectiles.</p>',
+          folder: 'Physics', tags: ['tute'], createdAt: '2026-11-09T10:00:00.000Z', updatedAt: '2026-12-02T10:00:00.000Z' },
+        { id: 'n3', title: 'Combined Maths &mdash; integration by parts',
+          content: '<p>&int;u dv = uv &minus; &int;v du</p>',
+          folder: 'Combined Maths', tags: ['formula'], createdAt: '2026-11-16T10:00:00.000Z', updatedAt: '2026-12-03T10:00:00.000Z' },
       ],
-      selectedNoteId: null,
+    },
+    version: 0,
+  },
+  'thetodo-diary-storage': {
+    state: {
+      entries: [
+        { id: 'd1', title: 'Friday', date: '2026-12-11',
+          content: 'Two hours on oscillations. Still losing marks on the phase angle.',
+          isLocked: false, mood: 'Reflective', fontStyle: 'serif',
+          createdAt: '2026-12-11T21:00:00.000Z', updatedAt: '2026-12-11T21:00:00.000Z' },
+        { id: 'd2', title: 'Thursday', date: '2026-12-10',
+          content: 'Paper 02 took four hours. Ran out of time on the last question.',
+          isLocked: false, mood: 'Silent', fontStyle: 'serif',
+          createdAt: '2026-12-10T21:00:00.000Z', updatedAt: '2026-12-10T21:00:00.000Z' },
+      ],
+    },
+    version: 0,
+  },
+  'thetodo-tag-storage': {
+    state: {
+      tags: [
+        { name: 'revision', color: 'from-cyan-500 to-blue-500', createdAt: '2026-11-01T10:00:00.000Z' },
+        { name: 'tute', color: 'from-violet-500 to-fuchsia-500', createdAt: '2026-11-02T10:00:00.000Z' },
+        { name: 'paper', color: 'from-amber-500 to-orange-500', createdAt: '2026-11-03T10:00:00.000Z' },
+        { name: 'weak', color: 'from-rose-500 to-red-500', createdAt: '2026-11-04T10:00:00.000Z' },
+      ],
     },
     version: 0,
   },

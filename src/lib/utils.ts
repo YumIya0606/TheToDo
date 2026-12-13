@@ -25,6 +25,28 @@ export function getStatusColor(status: TaskStatus): string {
   }
 }
 
+/**
+ * The readable text of a rich-text note, for anywhere that is not the editor.
+ *
+ * Notes are stored as HTML because the editor is TipTap, so a card preview that
+ * printed `note.content` showed the markup itself — `<p>SHM: T = 2&pi;…</p>` —
+ * and a title written with an em dash displayed `&mdash;`. Both are the same
+ * mistake: treating authored HTML as text.
+ */
+export function htmlToText(html: string | undefined | null): string {
+  if (!html) return '';
+  const box = document.createElement('div');
+  // `textContent` is used rather than a regex so nothing is inserted: the string is
+  // parsed as markup and only its text survives, which also decodes entities.
+  box.innerHTML = html;
+  box.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+  box.querySelectorAll('p,div,li,h1,h2,h3,h4,blockquote').forEach((el) => el.append('\n'));
+  return (box.textContent ?? '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+}
+
 export function formatDate(dateString?: string): string {
   if (!dateString) return '';
   const date = new Date(dateString);

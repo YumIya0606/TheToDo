@@ -583,11 +583,16 @@ function App() {
                 <button
                   onClick={startTimer}
                   disabled={!hasSelection}
+                  // `opacity-50` on top of an already-dim colour put the label at
+                  // 1.93:1 — the one control the whole screen exists for, and it was
+                  // the least readable thing on it. A disabled state has to say "not
+                  // yet", not "maybe this is broken".
+                  title={hasSelection ? 'Start recording this session' : 'Choose a subject first'}
                   className={cn(
                     "btn-press px-8 py-3 rounded-full font-bold transition-all transform",
                     hasSelection
-                      ? "bg-cyan-500 hover:bg-cyan-400 text-black hover:scale-105 shadow-[0_0_20px_rgba(6,182,212,0.4)]"
-                      : "bg-slate-800 text-slate-600 opacity-50 cursor-not-allowed"
+                      ? "bg-cyan-500 hover:bg-cyan-400 text-slate-950 hover:scale-105 shadow-[0_0_20px_rgba(6,182,212,0.4)]"
+                      : "bg-slate-800/70 text-slate-400 border border-slate-700 cursor-not-allowed"
                   )}
                 >
                   Start Focus

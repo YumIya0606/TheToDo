@@ -215,6 +215,46 @@ async function waitFor(cdp, expression, timeoutMs) {
     cdp.events.length = 0;
   }
 
-  await cdp.send('Page.captureScreenshot', {}).catch(() => {});
+  /**
+   * One contact sheet of everything, so a review can look at the whole product.
+   *
+   * Reviewing fourteen 1600x1000 images one at a time is slow and easy to do
+   * halfway. This lays them out on one page — the same browser, the same shots —
+   * so "does any screen look wrong next to the others" is one look instead of
+   * fourteen.
+   */
+  if (!args.includes('--no-sheet')) {
+    const cells = names.map((n) => {
+      const data = fs.readFileSync(path.join(OUT, `${n}.png`)).toString('base64');
+      return `<figure><img src="data:image/png;base64,${data}"><figcaption>${n}</figcaption></figure>`;
+    });
+    const sheet = `<!doctype html><meta charset="utf-8"><style>
+      body{margin:0;background:#0b1220;font:600 13px/1.2 Segoe UI,sans-serif;color:#9fb3c8}
+      main{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:10px}
+      figure{margin:0}
+      img{width:100%;display:block;border:1px solid #1e3350;border-radius:4px}
+      figcaption{padding:3px 0 0 2px;letter-spacing:.08em;text-transform:uppercase;font-size:10px}
+    </style><main>${cells.join('')}</main>`;
+    // Written to a file: Chrome refuses a top-level navigation to a data: URL,
+    // so the sheet silently never loaded and the screenshot came back as the last
+    // app screen — which is exactly how a review ends up judging one screen and
+    // calling it fourteen.
+    const sheetPath = path.join(OUT, '_sheet.html');
+    fs.writeFileSync(sheetPath, sheet);
+    const fileUrl = 'file:///' + sheetPath.split(path.sep).join('/');
+    await cdp.send('Page.navigate', { url: fileUrl });
+    await sleep(2500);
+    const shot = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      captureBeyondViewport: true,
+      clip: { x: 0, y: 0, width: WIDTH, height: Math.ceil((names.length / 4) * (WIDTH / 4) * 0.66) + 60, scale: 1 },
+    }).catch(() => null);
+    if (shot) {
+      const file = path.join(OUT, '_sheet.png');
+      fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+      console.log(`  ${path.relative(root, file)}  all ${names.length} screens`);
+    }
+  }
+
   process.exit(0);
 })();
