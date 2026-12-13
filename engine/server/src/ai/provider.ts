@@ -106,16 +106,29 @@ async function postJson(
   timeoutMs: number,
   label: string,
 ): Promise<any> {
-  const res = await withTimeout(
-    fetch(url, {
+  /*
+   * The timeout aborts the request; it does not merely stop waiting for it.
+   *
+   * Racing a timer against an already-started `fetch` reports "timed out" and leaves
+   * the socket open — on a free tier that is constantly slow, a few hundred of those
+   * accumulate into a process holding connections it will never use and a provider
+   * still generating tokens it will be charged for.
+   */
+  let res: Response;
+  try {
+    res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
-    }),
-    timeoutMs,
-    label,
-  );
-  const text = await res.text();
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    if ((err as Error)?.name === "TimeoutError" || (err as Error)?.name === "AbortError") {
+      throw new Error(`${label} timed out after ${timeoutMs}ms`);
+    }
+    throw err;
+  }
+  const text = await withTimeout(res.text(), timeoutMs, label);
   if (!res.ok) {
     let detail = text.slice(0, 400);
     try {
@@ -369,12 +382,10 @@ export class GeminiProvider implements LlmProvider {
   /** Live model list for this key, so Settings can offer what is really usable. */
   async listModels(apiKey: string | undefined): Promise<GatewayModel[]> {
     const key = requireKey(this.label, apiKey);
-    const res = await withTimeout(
-      fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=200`,
-      ),
-      25_000,
-      "Gemini model list",
+    // Aborted, not merely abandoned — see the note in postJson.
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=200`,
+      { signal: AbortSignal.timeout(25_000) },
     );
     if (!res.ok) throw new Error(`Gemini model list returned HTTP ${res.status}`);
     const json: any = await res.json();
@@ -536,11 +547,10 @@ export async function listGatewayModels(
   const compat = p as unknown as OpenAiCompatibleProvider;
   if (!compat.modelsUrl) return [];
 
-  const res = await withTimeout(
-    fetch(compat.modelsUrl, { headers: { "Content-Type": "application/json" } }),
-    20_000,
-    "model list",
-  );
+  const res = await fetch(compat.modelsUrl, {
+    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(20_000),
+  });
   if (!res.ok) throw new Error(`Model list returned HTTP ${res.status}`);
   const json: any = await (res as Response).json();
   const rows: any[] = Array.isArray(json?.data) ? json.data : [];
