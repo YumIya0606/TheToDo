@@ -8,37 +8,31 @@ use tauri::Emitter;
 use tauri::Manager;
 use tauri_plugin_global_shortcut::{Builder as ShortcutBuilder, Code, Modifiers, Shortcut, ShortcutState};
 
-#[tauri::command]
-fn spawn_external_terminal(executor: String, path: String, command: String) -> Result<bool, String> {
-    let result = match executor.as_str() {
-        "cmd" => {
-            Command::new("cmd.exe")
-                .args(&["/c", "start", "cmd.exe", "/k", &format!("cd /d \"{}\" && {}", path, command)])
-                .spawn()
-        },
-        "powershell" => {
-            Command::new("powershell.exe")
-                .args(&[
-                    "-NoExit", 
-                    "-Command", 
-                    &format!("Set-Location -Path '{}'; {}", path, command)
-                ])
-                .spawn()
-        },
-        _ => return Err("Invalid executor specified".to_string()),
-    };
-
-    match result {
-        Ok(_) => Ok(true),
-        Err(e) => Err(format!("Failed to launch terminal: {}", e)),
-    }
+/// What actually happened when a script ran.
+#[derive(serde::Serialize)]
+struct ScriptRun {
+    ok: bool,
+    exit_code: Option<i32>,
+    /// The last part of stdout and stderr, so a failure can say why.
+    output: String,
 }
 
+/// Run a script and wait for it.
+///
+/// This used to `spawn()` and return "Success" immediately, which made a script
+/// with a syntax error, a missing file, a refusal to run and a successful run all
+/// look identical — the toast said it worked before the interpreter had read the
+/// file. It also ignored the `args` the Automation screen collects and displays.
+/// Waiting is the only way the answer can be true, and a study script is short.
 #[tauri::command]
-fn execute_native_script(executor: String, script_path: String, args: Vec<String>) -> Result<String, String> {
+fn run_native_script(executor: String, script_path: String, args: Option<Vec<String>>) -> Result<ScriptRun, String> {
     let mut cmd = if executor == "powershell" {
         let mut c = Command::new("powershell");
-        c.arg("-ExecutionPolicy").arg("Bypass").arg("-NoProfile").arg("-File").arg(&script_path);
+        c.arg("-ExecutionPolicy")
+            .arg("Bypass")
+            .arg("-NoProfile")
+            .arg("-File")
+            .arg(&script_path);
         c
     } else {
         let mut c = Command::new("cmd");
@@ -46,32 +40,39 @@ fn execute_native_script(executor: String, script_path: String, args: Vec<String
         c
     };
 
-    for arg in args {
+    // Separate arguments, never interpolated into a command string: a quote or an
+    // `&&` inside an argument would otherwise be re-read as shell syntax.
+    for arg in args.unwrap_or_default() {
         cmd.arg(arg);
     }
 
-    match cmd.spawn() {
-        Ok(_) => Ok("Script launched natively".to_string()),
-        Err(e) => Err(format!("Failed to launch: {}", e))
-    }
-}
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Could not run {script_path}: {e}"))?;
 
-#[tauri::command]
-fn run_native_script(executor: String, script_path: String) -> Result<String, String> {
-    let mut cmd = if executor == "powershell" {
-        let mut c = std::process::Command::new("powershell");
-        c.arg("-ExecutionPolicy").arg("Bypass").arg("-NoProfile").arg("-File").arg(&script_path);
-        c
-    } else {
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/C").arg(&script_path);
-        c
-    };
-
-    match cmd.spawn() {
-        Ok(_) => Ok("Success".to_string()),
-        Err(e) => Err(e.to_string())
+    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    if !err.trim().is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&err);
     }
+    // A windowed app has no console, so the tail is the only way the student ever
+    // sees what the script said.
+    let keep = 4000usize;
+    if text.len() > keep {
+        let cut = text.len() - keep;
+        // Never slice through a character.
+        let cut = (cut..text.len()).find(|i| text.is_char_boundary(*i)).unwrap_or(text.len());
+        text = text[cut..].to_string();
+    }
+
+    Ok(ScriptRun {
+        ok: out.status.success(),
+        exit_code: out.status.code(),
+        output: text.trim().to_string(),
+    })
 }
 
 /// Quick Capture overlay geometry (logical px).
@@ -337,8 +338,19 @@ fn engine_schedule_path(app: tauri::AppHandle) -> String {
 /// Output goes to `engine.log` in the data folder rather than to null: when the
 /// engine dies on startup the only honest thing to do is say what it printed,
 /// instead of reporting a pid and leaving the student to guess.
+///
+/// The child handle is kept in managed state (see `EngineChild`). The previous
+/// version dropped it on the next line, so nothing could stop the engine when the
+/// window closed: it kept running with Telegram connected and SQLite open, and the
+/// next launch spawned a second one that died on `EADDRINUSE` while the panel
+/// reported success because the *old* engine was still answering the health check.
 #[tauri::command]
-fn engine_launch(engine_path: String, port: u16, data_dir: String) -> Result<u32, String> {
+fn engine_launch(
+    app: tauri::AppHandle,
+    engine_path: String,
+    port: u16,
+    data_dir: String,
+) -> Result<u32, String> {
     use std::process::{Command, Stdio};
 
     let entry = std::path::Path::new(&engine_path);
@@ -363,10 +375,19 @@ fn engine_launch(engine_path: String, port: u16, data_dir: String) -> Result<u32
         ));
     }
 
+    let log_path = std::path::Path::new(&data_dir).join("engine.log");
+    // Keep the log bounded. It was opened append-only on every launch and never
+    // truncated, so it grew for the life of the install and `engine_log_tail` read
+    // the whole thing into memory just to show the last twenty lines.
+    const LOG_LIMIT: u64 = 1_000_000;
+    if std::fs::metadata(&log_path).map(|m| m.len() > LOG_LIMIT).unwrap_or(false) {
+        let _ = std::fs::rename(&log_path, log_path.with_extension("log.1"));
+    }
+
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(std::path::Path::new(&data_dir).join("engine.log"))
+        .open(&log_path)
         .map_err(|e| format!("Could not open the engine log in {data_dir}: {e}"))?;
     let log_err = log.try_clone().map_err(|e| e.to_string())?;
 
@@ -384,17 +405,72 @@ fn engine_launch(engine_path: String, port: u16, data_dir: String) -> Result<u32
             )
         })?;
 
-    Ok(child.id())
+    let pid = child.id();
+    // Remember it, so quitting the app can end it. Replacing the old handle drops
+    // the previous `Child`, which on Windows leaves that process running — that is
+    // why the last one is killed explicitly first.
+    let state = app.state::<EngineChild>();
+    if let Ok(mut guard) = state.0.lock() {
+        if let Some(mut old) = guard.take() {
+            let _ = old.kill();
+            let _ = old.wait();
+        }
+        *guard = Some(child);
+    }
+
+    Ok(pid)
 }
 
 /// The tail of the engine log, so a failed start can say what went wrong.
+///
+/// Reads the last 16 KB rather than the file. Showing twenty lines used to cost
+/// memory proportional to the age of the install, because nothing ever truncated
+/// the log.
 #[tauri::command]
 fn engine_log_tail(app: tauri::AppHandle) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+
     let path = std::path::Path::new(&engine_data_dir(app)).join("engine.log");
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let mut file = match std::fs::File::open(&path) {
+        Ok(f) => f,
+        Err(_) => return String::new(),
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    const WINDOW: u64 = 16_384;
+    if len > WINDOW && file.seek(SeekFrom::Start(len - WINDOW)).is_err() {
+        return String::new();
+    }
+    let mut buf = String::new();
+    if file.read_to_string(&mut buf).is_err() {
+        return String::new();
+    }
+    // A partial first line from the seek is dropped rather than shown mangled.
+    let body = if len > WINDOW {
+        buf.split_once('\n').map(|(_, rest)| rest).unwrap_or(&buf)
+    } else {
+        &buf[..]
+    };
+    let lines: Vec<&str> = body.lines().filter(|l| !l.trim().is_empty()).collect();
     let start = lines.len().saturating_sub(20);
     lines[start..].join("\n")
+}
+
+/// The engine process this app started, if any.
+///
+/// Managed so `ExitRequested` can end it: a study planner that leaves a Node
+/// process running after the window closes is holding the database open and the
+/// Telegram session logged in.
+pub struct EngineChild(pub std::sync::Mutex<Option<std::process::Child>>);
+
+impl Drop for EngineChild {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.0.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
 }
 
 /// Where the reading engine's bundle is.
@@ -549,15 +625,22 @@ fn engine_credentials(app: tauri::AppHandle) -> Result<String, String> {
         None
     };
 
+    // Built from characters, not byte offsets. `&t[..5]` panics whenever byte 5 is
+    // not a character boundary, and this command is the one that loads the whole
+    // Settings pane — so one non-ASCII character in a pasted hash is enough to
+    // make the panel fail to open, with no explanation anywhere.
     let mask = |s: &str| -> String {
         let t = s.trim();
-        if t.is_empty() {
+        let chars: Vec<char> = t.chars().collect();
+        if chars.is_empty() {
             return String::new();
         }
-        if t.len() <= 10 {
-            format!("{t}…")
+        if chars.len() <= 10 {
+            format!("{}…", chars.iter().collect::<String>())
         } else {
-            format!("{}…{}", &t[..5], &t[t.len() - 4..])
+            let head: String = chars[..5].iter().collect();
+            let tail: String = chars[chars.len() - 4..].iter().collect();
+            format!("{head}…{tail}")
         }
     };
 
@@ -655,8 +738,6 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
         .invoke_handler(tauri::generate_handler![
-            spawn_external_terminal,
-            execute_native_script,
             run_native_script,
             toggle_quick_capture,
             expand_quick_capture,
@@ -673,7 +754,22 @@ fn main() {
             engine_credentials_save
         ])
         .manage(EnginePort(std::env::var("CLASSRADAR_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(5188)))
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .manage(EngineChild(std::sync::Mutex::new(None)))
+        .build(tauri::generate_context!())
+        .expect("error while building the application")
+        .run(|app, event| {
+            // The engine is this app's child, so ending the app ends it. Without
+            // this the Node process outlived the window on every single close.
+            if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+                if let Some(state) = app.try_state::<EngineChild>() {
+                    if let Ok(mut guard) = state.0.lock() {
+                        if let Some(mut child) = guard.take() {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                        }
+                    }
+                }
+            }
+        });
 }
 

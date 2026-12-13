@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions",
+  "description": "the main window: core events and windows, dialogs, file reads and writes for backup and restore, and notifications. Deliberately no shell execution.",
   "windows": [
     "main"
   ],
@@ -20,14 +20,6 @@
     "fs:allow-write-text-file",
     "fs:allow-read-text-file",
     "notification:default",
-    "notification:allow-notify",
-    "shell:allow-spawn",
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        { "name": "powershell", "cmd": "powershell", "args": true },
-        { "name": "cmd", "cmd": "cmd", "args": true }
-      ]
-    }
+    "notification:allow-notify"
   ]
 }
