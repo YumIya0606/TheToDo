@@ -229,6 +229,43 @@ a rebuild after a front-end change is about four minutes.
 51. The contact sheet was cropped by an estimated height, so the last row of
     screenshots looked like screens with their bottoms cut off.
 
+**Engine**
+52. "Try it" on a connection marked the wrong key: it went through the connection's
+    real pool (which picks its own key) and recorded the verdict against the key it
+    named, so one press could revive a revoked key and reject a working one.
+53. Stop could not stop a fetch and said it had; the abort signal was checked and
+    never passed. One controller per run now, and the note only appears when
+    something was actually interrupted.
+54. "Refresh groups" could never fix the rows it exists to remove: a normal sync
+    asks only for newer messages, and `storeMessages` dropped a re-read that
+    identified chat instead of writing the correction.
+55. `PATCH /api/keys/:id` returned every provider key in plaintext.
+56. "Verify these readings" deleted the readings and then re-read whatever was
+    newest and pending, which need not include them.
+57. `GET /api/links` answered 500 with no query string — the call the app makes.
+58. Narrowing the reading window left cross-check verdicts behind.
+59. `src-tauri/src/lib.rs` was a dead second builder with SQLite migrations for a
+    database nothing opens; it read as the schema of record and was wrong.
+
+**Classes / planner / backup**
+60. "Add to Planner" required an end time, and no real export has one: the screen's
+    only write action could never appear (22 of 22 events, measured).
+61. The Classes tab said "Classes (0)" above twenty rows and cut the list silently.
+62. The status pill printed the engine's own word, lowercase, beside English copy.
+63. The Classes time column was 56px, so every real range wrapped and rows had
+    unequal heights.
+64. The study plan printed the same question list twice in one card.
+65. "Add N classes" replaced a hand-made timetable when the setup guide had been
+    dismissed, against the promise printed on the button.
+66. "Not this week" applied only when the date queried was today and never
+    expired — one break became every week.
+67. The booster pointer was deduped on episode and tute only, so a repost of the
+    same episode with new questions reached nobody.
+68. The backup claimed it had reached the browser downloads when the download had
+    also failed; a restore claimed success while skipping sections.
+69. The import screen rejected backups of `planner`, `boosters`, `focus` or `tags`
+    as "Invalid file format" although its own restore handles all four.
+
 ---
 
 ## 8. Ideas for what comes next

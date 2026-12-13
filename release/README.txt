@@ -53,4 +53,4 @@ That reports whether anything overflows its window, and writes a screenshot from
 inside the real app. (`PrintWindow` on a WebView2 window gives a cropped image at
 a non-100% display scale, which is a capture artefact and looks like a bug.)
 
-Built from commit: see `git log -1` in the repository.
+Built from commit: see `git log -1` in the repository (v2.0.0, December 2026).
