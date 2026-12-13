@@ -582,7 +582,93 @@ async function waitFor(cdp, expression, timeoutMs, what) {
       `${second.todaySeconds}s -> ${after.todaySeconds}s`
     );
     step('finishing clears the clock', after.session === 0, `session=${after.session}s`);
+
+    /**
+     * Alt-tabbing must not end the session.
+     *
+     * The app used to listen for `visibilitychange` and commit — which fires on the
+     * way *back* as well as the way out, so switching to a browser mid-hour banked
+     * the session and stopped the timer: the circle emptied and the hour could never
+     * fill for anyone who used a second window.
+     */
+    await pressTitle('Start recording this session');
+    await sleep(1200);
+    const beforeHide = await focusState();
+    // Only the visibility change, which is what an alt-tab actually fires.
+    await cdp.eval(`document.dispatchEvent(new Event('visibilitychange')); 'sent'`);
+    await sleep(1400);
+    const afterShow = await focusState();
+    step(
+      'alt-tabbing keeps the session running',
+      afterShow.session > beforeHide.session,
+      `${beforeHide.session}s -> ${afterShow.session}s`
+    );
+
+    // And closing the window does bank it, which is the half that must still work.
+    const beforeClose = await focusState();
+    await cdp.eval(`window.dispatchEvent(new Event('pagehide')); 'closing'`);
+    await sleep(500);
+    const afterClose = await focusState();
+    step(
+      'closing the window banks the session',
+      afterClose.todaySeconds >= beforeClose.todaySeconds + beforeClose.session && afterClose.session === 0,
+      `banked ${beforeClose.session}s`
+    );
   }
+
+  /* --------------------------------------------------- the drain, measured */
+
+  /**
+   * Finishing must empty the tube, and stop.
+   *
+   * This caught a real freeze: the animation loop read `displayedRef`, which was a
+   * fresh object literal on every render rather than a ref, so it kept subtracting
+   * from the value it had captured and the water stuck ~2 points below where it
+   * started — while the loop scheduled frames forever. Reading the tube's own
+   * transform is the only way to see that; the clock and the store both looked fine.
+   */
+  const waterLevel = () =>
+    cdp.eval(`(() => {
+      const el = [...document.querySelectorAll('div')].find((d) => /translateY\\(/.test(d.style.transform || ''));
+      if (!el) return null;
+      const m = /translateY\\(([\\d.]+)%\\)/.exec(el.style.transform);
+      return m ? Math.round(100 - Number(m[1])) : null;
+    })()`);
+
+  // A session part-way through its hour: 3000 of 3600 seconds.
+  await cdp.eval(`(() => {
+    const raw = localStorage.getItem('thetodo-focus-storage');
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    data.state.currentSessionSeconds = 3000;
+    data.state.isRunning = false;
+    data.state.sessionStartedAt = null;
+    localStorage.setItem('thetodo-focus-storage', JSON.stringify(data));
+    return true;
+  })()`);
+  await cdp.send('Page.navigate', { url: URL });
+  await sleep(1600);
+  await pressTitle('Focus Mode');
+  await sleep(900);
+
+  const filled = await waterLevel();
+  step('the tube shows the session so far', filled !== null && filled >= 70, `level=${filled}%`);
+
+  // Count frames, so a stuck tube can be told from a loop that never ran.
+  await cdp.eval(`(() => {
+    window.__frames = 0;
+    const orig = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => { window.__frames++; return orig(cb); };
+    return true;
+  })()`);
+
+  await pressTitle("Stop the timer and save this session to today's total");
+  await sleep(1800);
+  const drained = await waterLevel();
+  const frames = await cdp.eval('window.__frames');
+  const dbg = await cdp.eval('({ticks: window.__drainTicks, cur: window.__drainCur, target: window.__drainTarget, vis: document.visibilityState})');
+  console.log('    drain debug', JSON.stringify(dbg));
+  step('finishing empties it', drained === 0, `level=${drained}%, frames=${frames}`);
   console.log('\nUI probe — driven in a real browser engine\n');
   for (const r of report) {
     const status = r.ok ? 'PASS' : 'FAIL';

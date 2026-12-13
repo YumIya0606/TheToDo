@@ -233,10 +233,18 @@ function App() {
   // Smoothed progress — lerps toward the live value; on a hard drop (hour rollover)
   // it eases down over ~1s instead of snapping to 0.
   const [displayedProgress, setDisplayedProgress] = useState(fluidProgressPct);
-  const displayedRef = { current: displayedProgress } as { current: number };
-  useEffect(() => {
-    displayedRef.current = displayedProgress;
-  }, [displayedProgress]);
+  /**
+   * A ref, not an object that merely looks like one.
+   *
+   * This was `const displayedRef = { current: displayedProgress }` — a fresh object
+   * built on every render. The animation loop closes over whichever object existed
+   * when it was armed, so after Finishing it kept subtracting from the value it had
+   * captured: the water froze two points below where it started and the loop went on
+   * scheduling frames forever. Measured: 109 frames, level stuck at 81%, with the
+   * ref reading 83.33 the whole time.
+   */
+  const displayedRef = useRef(fluidProgressPct);
+  displayedRef.current = displayedProgress;
 
   /**
    * The drain animation, and only while there is something to drain.
@@ -428,11 +436,17 @@ function App() {
   }, [isRunning, tick]);
 
   /**
-   * Save the session when the window goes away.
+   * Bank the session when the window is really going away.
    *
-   * Closing the app mid-session used to destroy it outright. The store now
-   * persists the stopwatch, and this commits it to the day's history on any
-   * unload or hide, which is the last moment anything can run.
+   * This listened for `visibilitychange` too, which fires on *every* change —
+   * including the one where the student alt-tabs away and comes back. Alt-tabbing
+   * mid-hour therefore committed the session and stopped the timer, so the circle
+   * emptied to zero and the hour could never fill while anyone used a second window.
+   * A study app is used beside a browser and a video call; that is the ordinary case,
+   * not an edge one.
+   *
+   * `pagehide` is the honest signal for "this document is going away", and the store
+   * persists the stopwatch anyway, so leaving a hide alone loses nothing.
    */
   useEffect(() => {
     const save = () => {
@@ -440,10 +454,10 @@ function App() {
       if (s.currentSessionSeconds > 0 && s.selectedSubject) s.commitSession();
     };
     window.addEventListener('beforeunload', save);
-    document.addEventListener('visibilitychange', save);
+    window.addEventListener('pagehide', save);
     return () => {
       window.removeEventListener('beforeunload', save);
-      document.removeEventListener('visibilitychange', save);
+      window.removeEventListener('pagehide', save);
     };
   }, []);
 
@@ -841,9 +855,13 @@ function FocusAnalyticsPanel({
 
   const fmt = (sec: number) => {
     if (sec <= 0) return '0m';
-    const hh = Math.floor(sec / 3600);
-    const mm = Math.round((sec % 3600) / 60);
-    return hh > 0 ? `${hh}h ${mm}m` : `${mm}m`;
+    // Rounded as a whole, then split. Rounding the remainder on its own printed
+    // "60m" for 3599 seconds and "1h 60m" for 7199.
+    const total = Math.round(sec / 60);
+    const hh = Math.floor(total / 60);
+    const mm = total % 60;
+    if (hh === 0) return `${mm}m`;
+    return mm === 0 ? `${hh}h` : `${hh}h ${mm}m`;
   };
 
   const openPopover = (name: string, mode: 'add' | 'edit', currentSeconds: number) => {
