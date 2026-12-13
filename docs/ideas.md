@@ -180,6 +180,59 @@ comparison a streak cannot make.
 
 ---
 
+## 11. The hour ends with one sentence, not a number
+
+**The idea.** When the circle fills and the star drops, a single line of text sits
+under it for ten seconds: *"What can you do now that you could not do an hour ago?"*
+Type it or ignore it. If you type it, it becomes a SilentBoy piece tagged with the
+subject, and the star carries it.
+
+**Why it works.** The star says *how long*. The sentence says *what changed*, and it
+is the only record that answers the question a student asks in April: what did I
+actually learn in all those hours? It also takes ten seconds and is impossible to
+fake, which is exactly the shape of a good habit.
+
+**Where it plugs in.** `commitSession()` already knows the subject and the seconds;
+SilentBoy already stores pieces with a mood and a date. This is a text field and a
+tag, not a new system.
+
+**Effort.** Small. **Effect.** Turns a counter into a diary.
+
+## 12. The circle knows what the teacher set
+
+**The idea.** The engine already extracts "tute 12, Q22, 27, 30, before Thursday".
+When a session starts on that subject, the circle's ring is not blank: it carries
+the four question numbers, and each one drops off as it is answered (a tap, not a
+test). A full circle means the questions are done, not merely that an hour passed.
+
+**Why it works.** An hour is an input; a finished tute is an outcome. Students
+already think in question numbers because that is how their teachers assign work, so
+the app does not have to invent a unit — it has one, dated, per subject, extracted
+from the actual message.
+
+**Where it plugs in.** `schedule.json` carries `questions` on every booster post
+(idea 2 builds the mastery map on the same field). The circle gains a per-question
+state, which is a small map, not a schema.
+
+**Effort.** Medium. **Effect.** The largest of the later ideas, because it joins the
+reading engine to the timer, which nothing does today.
+
+## 13. Water that carries its colour
+
+**The idea.** The tank is tinted with the subject's colour — cyan for physics,
+violet for chemistry — and the star it drops keeps that colour. Over a week the
+Dashboard shows a small sky: one dot per hour, coloured by subject, so the shape of
+the week is legible at a glance without reading a single number.
+
+**Why it works.** Colour is free information at this density. It also answers a
+question the streak cannot: *am I only ever doing the subject I like?* A week of
+nothing but cyan is visible instantly and needs no chart.
+
+**Where it plugs in.** Subject colours already exist in the tag palette; the stars
+already exist as a count. This is a palette lookup and a row of dots.
+
+**Effort.** Small. **Effect.** Makes an existing number say more.
+
 ## What not to build
 
 - **Badges and confetti.** They reward the wrong thing and they wear off in a week.
@@ -189,6 +242,8 @@ comparison a streak cannot make.
 
 ## Order I would build them in
 
+0. Water that carries its colour (13) — a palette lookup, and the sky it makes is
+   the picture the whole app is trying to draw.
 1. Recall gate (1) — ten seconds, biggest effect.
 2. Exam clock (4) — a toggle and a date.
 3. Sips (5) — removes the failure mode.
