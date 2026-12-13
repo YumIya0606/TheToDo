@@ -9,6 +9,20 @@ export interface BoosterEpisode {
   /** Duration in minutes — boosters come in different lengths. */
   minutes: number;
   watched: boolean;
+  /**
+   * What this episode actually put into the study record, and which day it went to.
+   *
+   * The watch time is credited to `studyAnalytics` alongside Focus Mode, and the
+   * two used to be reconciled by diffing the whole series and applying the
+   * difference to *today*. That is wrong the moment the credit landed on a
+   * different day than the correction: changing an episode's length, resetting a
+   * series, or shrinking its count could all leave minutes behind with nothing to
+   * take them back, and two toggles of one 60-minute video left 120 phantom
+   * minutes on the physics total. Recording the credit per episode makes every
+   * later change a correction of a known number on a known day.
+   */
+  creditedMinutes?: number;
+  creditedDay?: string;
 }
 
 export interface BoosterSeries {
@@ -73,14 +87,19 @@ export function reduceBoosterAction(series: BoosterSeries[], a: BoosterAction): 
           : { ...s, episodes: s.episodes.map((e) => (e.num === a.num ? { ...e, minutes: a.minutes } : e)) }
       );
     case 'markRange':
-      // Everything in [from, to] is watched, all at the chosen average length.
+      // Everything in [from, to] is watched, at the chosen average length — but only
+      // the episodes this action is actually marking. It used to rewrite the length
+      // of episodes that were already watched, so re-running the tool with a
+      // different preset silently changed time that had already been recorded.
       return series.map((s) =>
         !match(s)
           ? s
           : {
               ...s,
               episodes: s.episodes.map((e) =>
-                e.num >= a.from && e.num <= a.to ? { ...e, watched: true, minutes: a.minutes } : e
+                e.num >= a.from && e.num <= a.to && !e.watched
+                  ? { ...e, watched: true, minutes: a.minutes }
+                  : e
               ),
             }
       );
@@ -91,13 +110,18 @@ export function reduceBoosterAction(series: BoosterSeries[], a: BoosterAction): 
           : { ...s, episodes: [...s.episodes, { num: s.episodes.length + 1, minutes: a.minutes, watched: false }] }
       );
     case 'setCount':
+      // Never fewer than one and never a silly number.
+      // `Number('')` is 0, and the count field is pre-filled — so clearing it and
+      // pressing Enter asked for "zero episodes", which deleted the whole series,
+      // every watched flag and every custom length with no confirmation.
+      if (!Number.isFinite(a.count) || a.count < 1) return series;
       return series.map((s) => {
         if (!match(s)) return s;
         const current = s.episodes.length;
         if (a.count <= current) {
           return { ...s, episodes: renumber(s.episodes.slice(0, Math.max(0, a.count))) };
         }
-        const extra = Array.from({ length: a.count - current }, (_, i) => ({
+        const extra = Array.from({ length: Math.min(a.count, 1000) - current }, (_, i) => ({
           num: current + i + 1,
           minutes: DURATION_PRESETS[(current + i) % DURATION_PRESETS.length],
           watched: false,

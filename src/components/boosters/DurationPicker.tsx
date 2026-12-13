@@ -30,8 +30,12 @@ export function DurationPicker({
 
   const submitCustom = (e: React.FormEvent) => {
     e.preventDefault();
-    const n = Number(custom);
-    if (Number.isFinite(n) && n > 0) onPick(Math.round(n));
+    const n = Math.round(Number(custom));
+    // Bounded on both sides. A typo of 100000 was accepted, and marking that
+    // episode watched logged 1,666 hours to the physics total — which then made
+    // every real day look like nothing.
+    if (!Number.isFinite(n) || n < 1) return;
+    onPick(Math.max(1, Math.min(300, n)));
     setCustom('');
   };
 

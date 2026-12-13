@@ -143,8 +143,9 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
   // Selected individually, not with a bare useBoosterStore(): subscribing to the
   // whole store makes every episode tap re-render this panel and the 460-tile
   // grid with it, which is what made the page feel laggy.
-  const setSeriesCount = useBoosterStore((s) => s.setSeriesCount);
-  const resetSeries = useBoosterStore((s) => s.resetSeries);
+  // Both changes now go through `applyBoosterChangeWithStudy`, because each of
+  // them changes how much watch time is credited and the study record has to move
+  // with it. The bare store actions left the minutes behind.
   // Read as its own subscription, and only used for the banner above the grid.
   // The grid below is memoised on the series props, which the pointer never
   // appears in, so a change of study plan costs this banner and zero episode
@@ -196,8 +197,22 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
 
   const applyCount = (e: React.FormEvent) => {
     e.preventDefault();
-    const n = Number(countVal);
-    if (Number.isFinite(n) && n >= 0) setSeriesCount(kind, Math.round(n));
+    // Blank is not zero. `Number('')` is 0, and the field is pre-filled — so
+    // clearing it and pressing Enter asked for "zero episodes", which deleted the
+    // whole series, every watched flag and every custom length with no confirm.
+    const raw = countVal.trim();
+    if (!raw) return;
+    const n = Math.round(Number(raw));
+    if (!Number.isFinite(n) || n < 1 || n > 1000) return;
+
+    // Shrinking past watched episodes throws away their history, so ask first.
+    const lost = series.episodes.filter((ep) => ep.num > n && ep.watched).length;
+    if (lost > 0 && !window.confirm(
+      `That removes ${lost} watched episode${lost === 1 ? '' : 's'} above #${n}. ` +
+      `Their study time comes off your physics total. Continue?`
+    )) return;
+
+    applyBoosterChangeWithStudy({ type: 'setCount', series: kind, count: n });
     setCountVal('');
     setCountEdit(false);
   };
@@ -267,17 +282,23 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
                 <span className={cn('text-sm font-bold', light ? 'text-cyan-700' : 'text-cyan-300')}>
                   Episode #{selectedEp.num}
                 </span>
+                {/* A filled green chip reads as a status, not a control — and this one
+                    un-watches (and debits the minutes). The label says so, and it is
+                    styled as an action in the destructive direction. */}
                 <button
                   onClick={() => applyBoosterChangeWithStudy({ type: 'toggle', series: kind, num: selectedEp.num })}
+                  title={selectedEp.watched
+                    ? `Remove ${formatMinutes(selectedEp.minutes)} from your physics total`
+                    : `Add ${formatMinutes(selectedEp.minutes)} to your physics total`}
                   className={cn(
                     'flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition-all',
                     selectedEp.watched
-                      ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+                      ? 'bg-white/5 text-slate-300 border border-white/15 hover:bg-rose-500/10 hover:text-rose-300 hover:border-rose-500/30'
                       : 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white'
                   )}
                 >
-                  <Check className="h-3 w-3" />
-                  {selectedEp.watched ? 'Watched' : 'Mark watched'}
+                  {selectedEp.watched ? <RotateCcw className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+                  {selectedEp.watched ? 'Mark unwatched' : 'Mark watched'}
                 </button>
               </div>
               <div>
@@ -457,7 +478,13 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
           {/* Footer actions */}
           <div className="mt-4 pt-4 border-t border-inherit flex items-center gap-3 flex-wrap">
             <button
-              onClick={() => resetSeries(kind)}
+              onClick={() => {
+                if (st.watched > 0 && !window.confirm(
+                  `Clear all ${st.watched} watched episode${st.watched === 1 ? '' : 's'}? ` +
+                  `Their ${formatMinutes(st.watchedMinutes)} comes off your physics total.`
+                )) return;
+                applyBoosterChangeWithStudy({ type: 'reset', series: kind });
+              }}
               className={cn(
                 'btn-press flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all',
                 light ? 'text-slate-400 hover:text-red-500' : 'text-slate-500 hover:text-red-400'
