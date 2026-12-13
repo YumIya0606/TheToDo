@@ -25,7 +25,7 @@ const EDGE = [
 const PORT = 9920 + (process.pid % 70);
 const PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'water-cost-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const URL = process.env.VITE_URL || 'http://localhost:5173/water-preview.html';
+const URL = process.env.VITE_URL || 'http://localhost:5173/tools/preview/water-preview.html';
 const WINDOW = 8;
 
 /** Sum of CPU seconds across the browser's renderer and GPU processes. */

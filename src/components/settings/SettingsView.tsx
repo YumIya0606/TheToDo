@@ -17,7 +17,7 @@ import type { LucideIcon } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ChannelsPanel } from '@/components/classes/ChannelsPanel';
 import { EngineConnectionsPanel } from './EngineConnectionsPanel';
-import { TelegramCredentials, TelegramSignIn } from '@/components/telegram-creds';
+import { TelegramCredentials, TelegramSignIn } from './TelegramCreds';
 import { ReadingWindowControl } from './ReadingWindowControl';
 import { GroupChatterNote } from './GroupChatterNote';
 import { EngineStatus } from '@/components/classes/EngineStatus';

@@ -149,10 +149,23 @@ if (envExample) {
 const grid = read(path.join(ROOT, 'src', 'components', 'boosters', 'BoosterGrid.tsx'));
 if (grid) {
   add('booster tile is memoised', /memo\(function Chip/.test(grid), 'the grid lost its memo');
+  /**
+   * The grid must stay bounded, but `content-visibility` is no longer how.
+   *
+   * It was used to skip off-screen tiles, and it did that — while reserving a
+   * fixed one-tile height for a row that could wrap to two, which drew every row
+   * on top of the one below at a narrow window. The rows are chunked instead: a
+   * bounded number of tiles per row, one grid per chunk, so the work per scroll is
+   * still proportional to the rows in view rather than to all 460 tiles.
+   *
+   * The invariant is therefore the chunking, not the CSS property. A check that
+   * pins a particular technique stops the code from getting better and says
+   * nothing about the property it was protecting.
+   */
   add(
-    'booster tile skips off-screen rendering',
-    grid.includes('contentVisibility'),
-    'off-screen tiles are being laid out'
+    'booster tiles are rendered in bounded chunks',
+    /const PER_ROW\s*=\s*\d+/.test(grid) && /episodes\.slice\(i, i \+ PER_ROW\)/.test(grid),
+    'the booster grid no longer chunks its rows, so every tile is laid out together'
   );
   add(
     'booster tile props unchanged',

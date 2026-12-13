@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
-import { WaterFill } from './components/common/WaterFill';
-import './index.css';
+import { WaterFill } from '@/components/common/WaterFill';
+import '@/index.css';
 
 /**
  * A side-by-side preview of the focus-mode water at every level.

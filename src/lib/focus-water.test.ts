@@ -293,8 +293,8 @@ describe('nothing expensive is left behind', () => {
    * a time — so there has to be a way to see them all.
    */
   it('the water can be seen at every level at once', () => {
-    expect(fs.existsSync(path.join(ROOT, 'water-preview.html'))).toBe(true);
-    expect(fs.existsSync(path.join(ROOT, 'src/water-preview.tsx'))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, 'tools/preview/water-preview.html'))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, 'tools/preview/water-preview.tsx'))).toBe(true);
     expect(water).not.toMatch(/canvas/i);
   });
 });

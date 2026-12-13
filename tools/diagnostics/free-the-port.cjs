@@ -20,7 +20,7 @@ const path = require('node:path');
  * rather than failing quietly.
  */
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '..', '..');
 
 /** Run a command and return its output, tolerating a non-zero exit. */
 function tryRun(command) {

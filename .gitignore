@@ -17,3 +17,14 @@ docs/*.local.md
 # tools/probe-focus.cjs. A checked-in screenshot goes stale and looks deliberate.
 tools/*.png
 tools/water-escape.png
+
+# Screenshots and measurements produced by tools/probes. Regenerated on demand, so
+# a checked-in copy would only go stale and look like a design decision.
+tools/shots/
+tools/.out/
+
+# The built installer lives in release/ so it can be handed to someone, but it is
+# not tracked: a 6 MB binary in the history makes every clone heavier for a file
+# that is rebuilt from the tag it was built at. release/README.txt says how.
+release/*.exe
+release/*.msi
