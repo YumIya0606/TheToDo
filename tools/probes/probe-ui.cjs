@@ -593,6 +593,97 @@ async function waitFor(cdp, expression, timeoutMs, what) {
     await sleep(400);
   }
 
+
+  /* ---------------------------------------------------------- focus timer */
+
+  /**
+   * The feature the whole app is built around, driven end to end: start the clock,
+   * watch it move, finish, and check the seconds reached the day's record.
+   *
+   * A timer that renders but never banks its time would be the worst bug this app
+   * could have, because the star is the reward and it would silently never arrive.
+   * The buttons are found by their titles, which are stable, rather than by their
+   * visible words, which are not.
+   */
+  await cdp.send('Page.navigate', { url: URL });
+  await waitFor(
+    cdp,
+    `typeof window.__probeDoc === 'undefined' && [...document.querySelectorAll('button')].length > 10`,
+    15000,
+    'the app shell'
+  );
+
+  const focusState = () =>
+    cdp.eval(`(() => {
+      const m = (document.body.innerText || '').match(/(\\d{1,2}:\\d{2}:\\d{2})/);
+      const raw = localStorage.getItem('thetodo-focus-storage');
+      const st = raw ? JSON.parse(raw).state || {} : {};
+      const d = new Date();
+      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const bucket = (st.studyAnalytics || {})[key] || {};
+      const total = Object.values(bucket).reduce((n, v) => n + (typeof v === 'number' ? v : 0), 0);
+      return { clock: m ? m[1] : null, session: st.currentSessionSeconds ?? 0, todaySeconds: total, key };
+    })()`);
+
+  const pressTitle = (title) =>
+    cdp.eval(`(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => x.getAttribute('title') === ${JSON.stringify(title)});
+      if (!b) return false;
+      b.click();
+      return true;
+    })()`);
+
+  const openedFocus = await pressTitle('Focus Mode');
+  step('Focus Mode opens', openedFocus, openedFocus ? '' : 'no Focus Mode button');
+  // The screen mounts with animation; wait for its own button rather than a delay.
+  await waitFor(
+    cdp,
+    "Boolean([...document.querySelectorAll('button')].find((b) => b.getAttribute('title') === 'Start recording this session'))",
+    8000,
+    'the focus screen'
+  );
+
+  // Wait for the screen itself (its exit button), not for Start — Start only
+  // exists once a subject has been chosen, so waiting on it would wait forever.
+  const focusReady = await waitFor(
+    cdp,
+    "Boolean([...document.querySelectorAll('button')].find((b) => b.getAttribute('title') === 'Exit Focus Mode'))",
+    8000,
+    'the focus screen'
+  );
+  // The screen refuses to start until a subject is chosen, and says so in the
+  // button's title — so the flow chooses one, the way a student must.
+  const pressText = (text) =>
+    cdp.eval(`(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => (x.textContent || '').trim() === ${JSON.stringify(text)});
+      if (!b) return false;
+      b.click();
+      return true;
+    })()`);
+  const choseSubject = focusReady && (await pressText('AL Physics'));
+  const started = choseSubject && (await pressTitle('Start recording this session'));
+  step('the timer starts', Boolean(started), started ? '' : 'no Start button');
+
+  if (started) {
+    const first = await focusState();
+    await sleep(2600);
+    const second = await focusState();
+    step(
+      'the clock moves while it runs',
+      Boolean(first.clock) && first.clock !== second.clock,
+      `${first.clock} -> ${second.clock}`
+    );
+
+    const finished = await pressTitle("Stop the timer and save this session to today's total");
+    await sleep(700);
+    const after = await focusState();
+    step(
+      "the session lands in today's record",
+      finished && after.todaySeconds > second.todaySeconds,
+      `${second.todaySeconds}s -> ${after.todaySeconds}s`
+    );
+    step('finishing clears the clock', after.session === 0, `session=${after.session}s`);
+  }
   console.log('\nUI probe — driven in a real browser engine\n');
   for (const r of report) {
     const status = r.ok ? 'PASS' : 'FAIL';
