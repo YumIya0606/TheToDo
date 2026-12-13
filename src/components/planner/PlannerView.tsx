@@ -139,9 +139,18 @@ export function PlannerView() {
    */
   const derivedGoal = studyBudget(free, studyRatio);
   const setDerivedGoal = useFocusStore((s) => s.setDerivedGoal);
+  /**
+   * Only today's free time becomes the daily goal.
+   *
+   * This pushed the derived goal up on every change, whichever day was on screen —
+   * so looking at a quiet Sunday rewrote what the app thought the student owed
+   * themselves on a busy Thursday, and Focus Mode's bar quietly changed to match a
+   * day that was not being lived.
+   */
+  const isViewingToday = tKey === todayKey();
   useEffect(() => {
-    setDerivedGoal(derivedGoal);
-  }, [derivedGoal, setDerivedGoal]);
+    if (isViewingToday) setDerivedGoal(derivedGoal);
+  }, [derivedGoal, isViewingToday, setDerivedGoal]);
 
   const goalOverrides = useFocusStore((s) => s.goalOverrides);
   const goalMinutes = goalOverrides[tKey] ?? derivedGoal;

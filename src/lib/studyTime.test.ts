@@ -175,3 +175,37 @@ describe('the planner arithmetic the budget is built on', () => {
     expect(studyBudget(300, 0.5)).toBe(150);
   });
 });
+
+describe('a session restored from a previous day', () => {
+  /**
+   * Closing the app mid-session and reopening it the next day must not move the
+   * work: the stopwatch comes back without a live start time on purpose (so the
+   * hours the machine was off are not counted), and the midnight split used to read
+   * that as "all of it happened after midnight" — an evening's study credited to the
+   * morning after.
+   */
+  it('credits the day it was recorded on, not today', async () => {
+    const { useFocusStore } = await import('@/stores/focusStore');
+    const { appToday } = await import('@/lib/today');
+    const yesterday = (() => {
+      const d = new Date();
+      d.setDate(d.getDate() - 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    })();
+
+    useFocusStore.setState({
+      studyAnalytics: {},
+      selectedSubject: 'AL Physics',
+      currentSessionSeconds: 3600,
+      sessionDayKey: yesterday,
+      sessionStartedAt: null,
+      isRunning: false,
+    });
+
+    useFocusStore.getState().commitSession();
+    const after = useFocusStore.getState().studyAnalytics;
+
+    expect(after[yesterday]?.['AL Physics']).toBe(3600);
+    expect(after[appToday()]?.['AL Physics'] ?? 0).toBe(0);
+  });
+});

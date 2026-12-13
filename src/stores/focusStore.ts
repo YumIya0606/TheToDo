@@ -187,12 +187,26 @@ export const useFocusStore = create<FocusState>()(
         };
 
         if (started !== today) {
-          const midnight = new Date();
-          midnight.setHours(0, 0, 0, 0);
-          const sinceMidnight = Math.round((Date.now() - midnight.getTime()) / 1000);
-          const todayPart = Math.max(0, Math.min(seconds, sinceMidnight));
-          write(started, seconds - todayPart);
-          write(today, todayPart);
+          if (state.sessionStartedAt === null) {
+            /*
+             * Restored from an earlier day, not running through midnight.
+             *
+             * A stopwatch brought back after the app was closed carries no live
+             * start time — on purpose, so the hours the machine was off are not
+             * counted — which leaves nothing to measure "since midnight" against.
+             * The arithmetic below then found every second to be after midnight and
+             * credited an evening's work to the morning after. Measured before this:
+             * a seeded 3600 s session from yesterday landed wholly on today.
+             */
+            write(started, seconds);
+          } else {
+            const midnight = new Date();
+            midnight.setHours(0, 0, 0, 0);
+            const sinceMidnight = Math.round((Date.now() - midnight.getTime()) / 1000);
+            const todayPart = Math.max(0, Math.min(seconds, sinceMidnight));
+            write(started, seconds - todayPart);
+            write(today, todayPart);
+          }
         } else {
           write(today, seconds);
         }

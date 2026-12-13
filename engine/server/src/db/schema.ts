@@ -56,6 +56,21 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_channel_date ON messages(channel_id, date DESC);
 
+-- A message is identified by its channel and its Telegram id, not by how it arrived.
+--
+-- The original key included the source, so the same post fetched once through the
+-- Telegram account and once through the public preview was stored twice: two rows,
+-- two trips through the AI, two copies of every task and calendar entry drawn from
+-- it. Which route a channel answers on is not stable — it depends on whether a
+-- session is configured and whether the preview happens to be open — so both copies
+-- would keep appearing.
+--
+-- The delete is the migration: it collapses any duplicates an older build has
+-- already written, keeping the most recently stored row.
+DELETE FROM messages
+ WHERE id NOT IN (SELECT MAX(id) FROM messages GROUP BY channel_id, msg_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_messages_channel_msg ON messages(channel_id, msg_id);
+
 CREATE TABLE IF NOT EXISTS analysis (
   message_id    INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   provider      TEXT NOT NULL,

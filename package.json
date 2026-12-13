@@ -15,6 +15,7 @@
     "check:sync": "node tools/checks/check-sync.mjs",
     "check:ui": "node tools/probes/probe-ui.cjs",
     "check:cold": "node tools/checks/check-cold-start.cjs",
+    "check:dedupe": "node tools/checks/check-dedupe.mjs",
     "check:store": "node tools/checks/check-store.mjs",
     "check:prune": "node tools/checks/check-prune.mjs",
     "check:installed": "node tools/probes/installed.cjs --health && node tools/probes/installed.cjs --zoom=1.3",

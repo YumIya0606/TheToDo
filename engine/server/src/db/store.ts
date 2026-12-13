@@ -48,7 +48,10 @@ export function storeMessages(
       (@channel_id, @msg_id, @date, @edit_date, @text, @text, @has_media, @media_kind, @media_name,
        @media_mime, @media_size, @is_forwarded, @forward_from, @views, @has_reply, @reply_to_id,
        @grouped_id, @is_post, @post_author, @source, @created_at)
-    ON CONFLICT(channel_id, msg_id, source) DO UPDATE SET
+    ON CONFLICT(channel_id, msg_id) DO UPDATE SET
+      -- Which route answered is a fact about the fetch, not about the message, so it
+      -- follows the latest one rather than locking the row to the first.
+      source = excluded.source,
       text = excluded.text,
       edit_date = excluded.edit_date,
       views = excluded.views,

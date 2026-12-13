@@ -109,7 +109,16 @@ const { STUB } = require('../lib/tauri-stub.cjs');
     // A fresh page per screen: SilentBoy hides the sidebar, so one visit makes the
     // next three unreachable and the failure reads as a broken screen.
     await cdp.send('Page.navigate', { url: URL });
-    await sleep(900);
+    // Wait for the shell rather than guessing: a fixed delay that is 100 ms short
+    // reads as "cannot reach the screen" and looks like a broken app.
+    for (let i = 0; i < 60; i++) {
+      const ready = await cdp.evaluate(
+        "document.readyState === 'complete' && document.querySelectorAll('button').length > 10"
+      ).catch(() => false);
+      if (ready) break;
+      await sleep(150);
+    }
+    await sleep(300);
     const clicked = await cdp.evaluate(`(() => {
       const nodes = [...document.querySelectorAll('button, a')];
       const label = (b) => ((b.getAttribute('aria-label') || b.textContent || '') + ' ' + (b.getAttribute('title') || '')).trim();
