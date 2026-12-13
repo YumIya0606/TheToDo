@@ -33,7 +33,7 @@ export interface BackupData {
   };
 }
 
-export type SaveMethod = 'tauri' | 'browser' | 'cancelled';
+export type SaveMethod = 'tauri' | 'browser' | 'cancelled' | 'failed';
 
 const safeParse = (raw: string | null, fallback: unknown) => {
   try {
@@ -118,7 +118,14 @@ export async function collectBackupData(): Promise<BackupData> {
  *
  * Returns the list of storage keys actually restored.
  */
-export function restoreBackupData(data: Partial<BackupData>): string[] {
+export interface RestoreResult {
+  /** Stores that were written. */
+  restored: string[];
+  /** Stores the backup carried but this browser refused to store. */
+  skipped: string[];
+}
+
+export function restoreBackupData(data: Partial<BackupData>): RestoreResult {
   // stateField is the name inside the store's `state`. Empty means the whole
   // state object is the payload.
   const keys: { field: keyof BackupData; storageKey: string; stateField: string }[] = [
@@ -134,6 +141,7 @@ export function restoreBackupData(data: Partial<BackupData>): string[] {
   ];
 
   const restored: string[] = [];
+  const skipped: string[] = [];
   for (const { field, storageKey, stateField } of keys) {
     const value = section(data, field);
     if (value === undefined || value === null) continue;
@@ -150,11 +158,14 @@ export function restoreBackupData(data: Partial<BackupData>): string[] {
       localStorage.setItem(storageKey, JSON.stringify(payload));
       restored.push(storageKey);
     } catch {
-      /* storage full/blocked — skip this section */
+      // Storage full or blocked. Named rather than swallowed: the student is told
+      // how many sections were restored, and a count that quietly omits one is a
+      // wrong answer to a question about their data.
+      skipped.push(storageKey);
     }
   }
 
-  return restored;
+  return { restored, skipped };
 }
 
 /**
@@ -256,7 +267,11 @@ export async function saveBackupToDisk(jsonString: string): Promise<SaveMethod> 
     try {
       browserDownload(jsonString);
     } catch (downloadError) {
+      // Both routes failed — a full disk, a permission, a browser that blocks the
+      // download. Reporting 'browser' here told the student their backup was in the
+      // downloads folder when nothing had been written anywhere.
       console.error('Browser fallback download failed:', downloadError);
+      return 'failed';
     }
     return 'browser';
   }
@@ -278,6 +293,9 @@ export async function exportBackup(): Promise<string> {
   if (method === 'tauri') {
     const counts = countItems(data);
     return `Backup saved${counts ? ` · ${counts}` : ''}.`;
+  }
+  if (method === 'failed') {
+    return 'The backup was not saved: the file could not be written and the download was blocked. Nothing has been lost — try again, or choose a different folder.';
   }
   return 'Native save was unavailable, so the backup went to your browser downloads.';
 }
@@ -313,7 +331,12 @@ function countItems(data: BackupData): string {
  * engine was not running. Returns null when the student cancels, so the caller can
  * stay quiet rather than reporting a failure they caused on purpose.
  */
-export async function pickAndRestore(): Promise<{ stores: number; engineNote: string } | null> {
+export async function pickAndRestore(): Promise<{
+  stores: number;
+  /** Sections the backup carried that this browser refused to store. */
+  skipped: number;
+  engineNote: string;
+} | null> {
   const dialog = await import('@tauri-apps/plugin-dialog');
   const fs = await import('@tauri-apps/plugin-fs');
 
@@ -335,9 +358,13 @@ export async function pickAndRestore(): Promise<{ stores: number; engineNote: st
     throw new Error('That JSON file is not a TheToDo backup: it has no version marker.');
   }
 
-  const restored = restoreBackupData(parsed);
+  const { restored, skipped } = restoreBackupData(parsed);
   if (restored.length === 0) {
-    throw new Error('That backup contained nothing this app recognises.');
+    throw new Error(
+      skipped.length
+        ? 'This browser refused to store any of that backup. Nothing was changed.'
+        : 'That backup contained nothing this app recognises.'
+    );
   }
   // The engine's settings live in its own database, so they are restored after the
   // reload is scheduled but before the page actually goes — the page is still here.
@@ -345,5 +372,5 @@ export async function pickAndRestore(): Promise<{ stores: number; engineNote: st
 
   // Reload so every store rehydrates from what was just written.
   setTimeout(() => window.location.reload(), 400);
-  return { stores: restored.length, engineNote };
+  return { stores: restored.length, skipped: skipped.length, engineNote };
 }

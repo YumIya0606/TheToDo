@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { emit } from '@tauri-apps/api/event';
-import { loadSchedule, toStudyPointer, type RadarBooster, type ScheduleExport } from './classRadar';
-import { useBoosterStore } from '@/stores/boosterStore';
+import {
+  loadSchedule,
+  toStudyPointer,
+  type RadarBooster,
+  type ScheduleExport,
+} from './classRadar';
+import { useBoosterStore, type StudyPointer } from '@/stores/boosterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 export interface ScheduleFeed {
@@ -30,6 +35,19 @@ export interface ScheduleFeed {
  * to react — the Classes screen reconciling the task list, for instance — can do
  * so without loading the file a second time.
  */
+/**
+ * Everything a study pointer says, as one string.
+ *
+ * Comparing only the episode and the tute name meant a repost of the same episode —
+ * new question numbers, a corrected headline — was indistinguishable from no change.
+ */
+function pointerKey(p: StudyPointer | null): string {
+  if (!p) return '';
+  return [p.kind, p.episode, p.tute, p.postedAt, p.questionCount, p.headline, (p.questions ?? []).join(',')]
+    .map((v) => (v === null || v === undefined ? '' : String(v)))
+    .join('|');
+}
+
 export function useScheduleFeed(onRead?: (data: ScheduleExport) => void): ScheduleFeed {
   const [data, setData] = useState<ScheduleExport | null>(null);
   const [path, setPath] = useState('');
@@ -40,7 +58,11 @@ export function useScheduleFeed(onRead?: (data: ScheduleExport) => void): Schedu
   const applyPointer = useCallback((plan: RadarBooster[]) => {
     const next = toStudyPointer(plan);
     const before = useBoosterStore.getState().pointer;
-    if (next?.episode === before?.episode && next?.tute === before?.tute) return;
+    // Compared in full, not just by episode number. A teacher who reposts the same
+    // episode with new questions or a corrected headline produced a pointer that
+    // differed in everything except the two fields being compared, so nothing was
+    // updated and the Boosters screen and the overlay kept the old headline.
+    if (pointerKey(next) === pointerKey(before)) return;
     useBoosterStore.getState().setPointer(next);
     void emit('booster-pointer', next).catch(() => {
       /* the overlay window may not be open */

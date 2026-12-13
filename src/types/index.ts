@@ -132,6 +132,14 @@ export interface Commitment {
   source?: 'manual' | 'classradar';
   /** Whether this week is the "off" week for a fortnightly class. */
   offThisWeek?: boolean;
+  /**
+   * Which week `offThisWeek` was set for, as the Monday of that week.
+   *
+   * Without it the skip had no end: the flag was never cleared, so a one-week break
+   * became a permanent one on that weekday, while the other days of the week still
+   * counted the class as busy.
+   */
+  offWeekKey?: string;
 }
 
 /** A recurring "study X now" reminder tied to a subject. */

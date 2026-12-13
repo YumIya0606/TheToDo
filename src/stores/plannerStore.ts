@@ -109,12 +109,20 @@ export const usePlannerStore = create<PlannerState>()(
        */
       seedTimetable: () =>
         set((s) => {
-          if (s.onboarded && s.commitments.length > 0) {
+          // Merge whenever there is anything to merge into.
+          //
+          // This used to require `onboarded`, so a student who dismissed the setup
+          // guide, added a class by hand and then pressed "Add N classes you are
+          // missing" had every hand-added commitment replaced — directly against the
+          // promise printed on the button, that nothing edited by hand is
+          // overwritten. Onboarding is a hint about what to show, not a licence to
+          // delete.
+          if (s.commitments.length > 0) {
             const have = new Set(s.commitments.map((c) => c.label.trim().toLowerCase()));
             const additions = seedCommitments(genId).filter(
               (c) => !have.has(c.label.trim().toLowerCase())
             );
-            if (additions.length === 0) return {};
+            if (additions.length === 0) return { onboarded: true };
             return { commitments: [...s.commitments, ...additions], onboarded: true };
           }
           return { commitments: seedCommitments(genId), onboarded: true };
@@ -123,7 +131,16 @@ export const usePlannerStore = create<PlannerState>()(
       toggleOffThisWeek: (id) =>
         set((s) => ({
           commitments: s.commitments.map((c) =>
-            c.id === id ? { ...c, offThisWeek: !c.offThisWeek } : c
+            c.id === id
+              ? {
+                  ...c,
+                  offThisWeek: !c.offThisWeek,
+                  // Which week the skip is for. Without it the flag never expired,
+                  // so one break became every week while the rest of the week's free
+                  // time still counted the class as busy.
+                  offWeekKey: !c.offThisWeek ? weekKeyOf(new Date()) : undefined,
+                }
+              : c
           ),
         })),
     }),
@@ -155,8 +172,33 @@ function weeksBetween(from: Date, to: Date): number {
  * Anything without a cadence is weekly, which is what all pre-existing saved
  * data means.
  */
+
+/**
+ * The Monday of the week a date falls in, as YYYY-MM-DD.
+ *
+ * A week is how a timetable is read ("off this week", "every other week"), so the
+ * comparisons are made in weeks rather than in days.
+ */
+export function weekKeyOf(date: Date): string {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  // getDay() is 0 for Sunday, which belongs to the week that began six days earlier.
+  const backToMonday = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - backToMonday);
+  return toDateKey(d);
+}
+
+/** Legacy rows carry the flag without a week; they mean the current week. */
+function offWeekKey(c: Commitment): string | null {
+  if (c.offWeekKey) return c.offWeekKey;
+  return c.offThisWeek ? weekKeyOf(new Date()) : null;
+}
+
 export function isCommitmentActiveOn(c: Commitment, date: Date): boolean {
-  if (c.offThisWeek && todayKey() === toDateKey(date)) return false;
+  // "Not this week" means the week it was marked in: every day of that week, and no
+  // other. It used to apply only when the queried date happened to be *today*, so
+  // the timetable hid the class today and still counted it as busy on the rest of
+  // the week's days.
+  if (c.offThisWeek && offWeekKey(c) === weekKeyOf(date)) return false;
   if (c.cadence !== 'fortnightly') return true;
   if (!c.anchorDate) return true; // no anchor yet: assume the current week is on
   const anchor = new Date(`${c.anchorDate}T00:00:00`);

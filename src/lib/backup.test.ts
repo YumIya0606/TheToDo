@@ -110,8 +110,9 @@ describe('backup restore', () => {
       ).map(([, key]) => key)
     );
     localStorage.clear();
-    const restored = restoreBackupData(saved);
+    const { restored, skipped } = restoreBackupData(saved);
     expect(new Set(restored)).toEqual(expected);
+    expect(skipped).toEqual([]);
 
     const after = (await collectBackupData()) as Record<string, any>;
     expect(after.planner.state.commitments[0].label).toBe('Physics Theory Class');
@@ -122,7 +123,7 @@ describe('backup restore', () => {
 
   it('accepts a legacy bare-value backup', () => {
     const legacy: Partial<BackupData> = { tasks: [{ id: 'legacy' }] as any };
-    const restored = restoreBackupData(legacy);
+    const { restored } = restoreBackupData(legacy);
     expect(restored).toContain('thetodo-task-storage');
     const parsed = JSON.parse(localStorage.getItem('thetodo-task-storage')!);
     expect(parsed.state.tasks[0].id).toBe('legacy');
