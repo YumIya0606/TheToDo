@@ -266,6 +266,12 @@ a rebuild after a front-end change is about four minutes.
 69. The import screen rejected backups of `planner`, `boosters`, `focus` or `tags`
     as "Invalid file format" although its own restore handles all four.
 
+**The shell (tray, windows)**
+74. Closing the window ended the app, with nothing left on screen to click: no tray
+    icon, no way back. It hides to the tray now, and only the tray's Quit exits.
+75. Quick Capture had no way to the main window — the overlay is where a student
+    starts and the list is where the thought goes.
+
 **Focus / the hour circle**
 70. `displayedRef` was an object literal rebuilt each render, so the drain loop
     read a stale value and the tube froze below its old level while scheduling
@@ -278,11 +284,11 @@ a rebuild after a front-end change is about four minutes.
 74. A message's identity included the route it arrived on, so the same announcement
     fetched by the account and by the public preview was stored twice, read twice
     and drawn twice.
-75. A session paused overnight was credited wholly to the new day, because a
+77. A session paused overnight was credited wholly to the new day, because a
     restored stopwatch has no live start time and the midnight split measured from
     "now".
-76. Opening the planner on another day rewrote today's study goal.
-77. Provider timeouts raced a timer against a live fetch: the socket stayed open and
+78. Opening the planner on another day rewrote today's study goal.
+79. Provider timeouts raced a timer against a live fetch: the socket stayed open and
     the model kept generating. Requests carry an AbortSignal now.
 
 ---

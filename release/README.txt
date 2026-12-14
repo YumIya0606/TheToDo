@@ -19,6 +19,22 @@ runs fine, but the Classes screen cannot read your tuition channels.
 The engine is not a separate program you install: the app starts it and stops it.
 
 
+THE TRAY ICON — how to get back in
+----------------------------------
+Closing the window does not close the app. TheToDo keeps running in the tray (the
+row of small icons at the right of the taskbar), because the reading engine should
+not lose its place every time you look at something else.
+
+  Left-click the tray icon   bring the window back
+  Right-click it             Open TheToDo · Quick capture · Quit TheToDo
+  Ctrl+Shift+X               the Quick Capture overlay, from anywhere
+
+Quick Capture has its own "Open TheToDo" button, so the usual path — jot
+something down, then go and look at the list — never needs the tray.
+
+Quit TheToDo, from the tray menu, is the only way to end the app. It stops the
+engine with it.
+
 FIRST RUN
 ---------
 1.  Settings → Tuition channels → add your Telegram API ID and hash

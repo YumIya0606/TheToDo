@@ -142,6 +142,23 @@ fn hide_qc(window: &tauri::WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|e| e.to_string())
 }
 
+/// Bring the main window back.
+///
+/// The app lives in the tray, so the front door has to be reachable from the two
+/// places a student can be: the tray menu, and the Quick Capture overlay that is
+/// already on screen when they want to go and look at something properly.
+#[tauri::command]
+fn show_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("main window not found")?;
+    window.show().map_err(|e| e.to_string())?;
+    let _ = window.unminimize();
+    window.set_focus().map_err(|e| e.to_string())?;
+    if let Some(qc) = app.get_webview_window("quick-capture") {
+        let _ = hide_qc(&qc);
+    }
+    Ok(())
+}
+
 /// Toggle the quick-capture overlay: hidden → mini shape, visible → hidden.
 #[tauri::command]
 fn toggle_quick_capture(app: tauri::AppHandle) -> Result<(), String> {
@@ -711,6 +728,11 @@ fn engine_credentials_save(app: tauri::AppHandle, api_id: String, api_hash: Stri
     Ok("Saved. The engine picks these up the next time it connects.".into())
 }
 
+/// Set only by the tray's Quit item, so closing the window can hide it while a real
+/// quit still exits. Without this, one flag would turn "close" into "quit" for
+/// everybody, which is the bug this feature exists to fix in reverse.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn main() {
     // Global shortcut: Ctrl+Shift+X toggles the Quick Capture overlay from anywhere.
     let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyX);
@@ -751,13 +773,90 @@ fn main() {
             engine_alive,
             engine_launch,
             engine_credentials,
-            engine_credentials_save
+            engine_credentials_save,
+            show_main_window
         ])
         .manage(EnginePort(std::env::var("CLASSRADAR_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(5188)))
         .manage(EngineChild(std::sync::Mutex::new(None)))
+        .setup(|app| {
+            /*
+             * The tray icon, and the reason the app survives a close.
+             *
+             * Closing the window used to end the process outright, and with it the
+             * reading engine, so a student who closed the app had no way back short of
+             * finding it in a Start menu they had already forgotten about — there was
+             * nothing on screen, no icon, no running app to click. The tray is the
+             * front door: one click restores the window, and the only way to end the
+             * app is the item that says so.
+             */
+            use tauri::menu::{Menu, MenuItem};
+            use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+            let open = MenuItem::with_id(app, "open", "Open TheToDo", true, None::<&str>)?;
+            let capture = MenuItem::with_id(app, "capture", "Quick capture", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit TheToDo", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &capture, &quit])?;
+
+            let mut builder = TrayIconBuilder::with_id("main-tray")
+                .tooltip("TheToDo — your study planner")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => {
+                        let _ = show_main_window(app.clone());
+                    }
+                    "capture" => {
+                        if let Some(window) = app.get_webview_window("quick-capture") {
+                            let _ = show_qc_mini(&window);
+                        }
+                    }
+                    "quit" => {
+                        QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+                        if let Some(state) = app.try_state::<EngineChild>() {
+                            if let Ok(mut guard) = state.0.lock() {
+                                if let Some(mut child) = guard.take() {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                }
+                            }
+                        }
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    // A left click is the obvious thing to try, so it does the obvious
+                    // thing. The menu stays on the right button.
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let _ = show_main_window(tray.app_handle().clone());
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon().cloned() {
+                builder = builder.icon(icon);
+            }
+            builder.build(app)?;
+            Ok(())
+        })
         .build(tauri::generate_context!())
         .expect("error while building the application")
         .run(|app, event| {
+            // Closing the window hides the app rather than ending it: the reading
+            // engine keeps its place in the queue, and the tray icon is how the
+            // student comes back. Quit, from the tray, is the way out.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
+                if label == "main" && !QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
+                    api.prevent_close();
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                }
+            }
             // The engine is this app's child, so ending the app ends it. Without
             // this the Node process outlived the window on every single close.
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {

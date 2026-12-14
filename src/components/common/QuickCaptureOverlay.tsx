@@ -4,7 +4,7 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke } from '@tauri-apps/api/core';
 import {
-  Brain, Check, Command, CornerDownLeft, Pin, PinOff, X, Zap,
+  Brain, Check, Command, CornerDownLeft, LayoutDashboard, Pin, PinOff, X, Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Priority } from '@/types';
@@ -200,6 +200,20 @@ export function QuickCaptureOverlay() {
                 <span className="hidden xs:flex items-center gap-1 text-[10px] text-slate-500">
                   <Command className="h-3 w-3" /> Shift + X
                 </span>
+                {/*
+                  The overlay is where a student starts ("remember to revise this"),
+                  and the next thing they want is the list it went into. Without this
+                  the only way to the app was the tray icon on the other side of the
+                  screen, or a shortcut they had not learned yet.
+                */}
+                <button
+                  onClick={() => void invoke('show_main_window').catch(() => {})}
+                  className="p-1 rounded-md text-slate-500 hover:text-white hover:bg-white/5 transition-colors"
+                  title="Open TheToDo"
+                  aria-label="Open TheToDo"
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5" />
+                </button>
                 <button
                   onClick={() => setPinned((p) => !p)}
                   className={cn(
