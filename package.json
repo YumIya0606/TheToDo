@@ -31,7 +31,8 @@
     "engine:verify": "tsx engine/tools/test-pipeline.ts",
     "check:sinhala": "tsx engine/tools/check-sinhala.ts",
     "check:encoding": "node engine/tools/fix-encoding.mjs .",
-    "check:all": "npm run check:sync && npm run check:sinhala && npm test && npm run check:ui && npm run check:zoom && npm run check:prune && npm run check:store && npm run check:cold && npm run check:overlays && npm run check:onboarding"
+    "check:all": "npm run check:sync && npm run check:sinhala && npm test && npm run check:ui && npm run check:flows && npm run check:zoom && npm run check:prune && npm run check:store && npm run check:cold && npm run check:overlays && npm run check:onboarding",
+    "check:flows": "node tools/probes/probe-flows.cjs"
   },
   "dependencies": {
     "@codemirror/lang-python": "^6.2.1",
