@@ -632,13 +632,30 @@ async function waitFor(cdp, expression, timeoutMs, what) {
    * started — while the loop scheduled frames forever. Reading the tube's own
    * transform is the only way to see that; the clock and the store both looked fine.
    */
-  const waterLevel = () =>
+  // Poll rather than sample once: opened after a navigation, the overlay takes a
+  // variable moment to mount, and one sample made these two steps flaky —
+  // "level=null%" is a race, not a frozen tube.
+  // Parsed with split and parseFloat, not a regular expression: a regex has to survive
+  // two layers of escaping (this file, then the template literal, then a string sent to
+  // the page) and a half-escaped one throws inside the page, which reads as a broken
+  // tube rather than a broken probe.
+  const readLevel = () =>
     cdp.eval(`(() => {
-      const el = [...document.querySelectorAll('div')].find((d) => /translateY\\(/.test(d.style.transform || ''));
+      const el = [...document.querySelectorAll('div')].find((d) => (d.style.transform || '').indexOf('translateY') >= 0);
       if (!el) return null;
-      const m = /translateY\\(([\\d.]+)%\\)/.exec(el.style.transform);
-      return m ? Math.round(100 - Number(m[1])) : null;
+      const inside = String(el.style.transform).split('translateY(')[1];
+      if (!inside) return null;
+      const pct = parseFloat(inside);
+      return Number.isFinite(pct) ? Math.round(100 - pct) : null;
     })()`);
+  const waterLevel = async (tries = 24) => {
+    for (let i = 0; i < tries; i++) {
+      const level = await readLevel();
+      if (level !== null) return level;
+      await sleep(150);
+    }
+    return null;
+  };
 
   // A session part-way through its hour: 3000 of 3600 seconds.
   await cdp.eval(`(() => {
