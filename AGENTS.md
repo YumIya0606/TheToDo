@@ -99,6 +99,22 @@ npm run tauri build                       # installer (cargo is already warm)
   reaches an input's own handler. Dispatch on `document.activeElement`.
 - **Vite watches only `src/`.** Editing engine/tools/tests does not reload.
 - **Sinhala text must survive every edit.** `npm run check:sinhala` guards it.
+- **A hidden page gets no animation frames.** Headless Edge reports
+  `visibilityState: "hidden"`, so any rAF loop that stops in a hidden window never
+  ran, and the focus-tube drain check failed at random (level 83%, one frame). The
+  probe now sends `Emulation.setFocusEmulationEnabled`. If a check involving an
+  animation is intermittently wrong, suspect this before the animation.
+- **StrictMode double-mounts effects on the dev server**, so a capture event can be
+  stored twice there and only there. Do not "fix" the app for it; production React
+  does not double-invoke effects. The flow says so in its detail line.
+- **Escaping a regular expression through a template literal into the page is a
+  trap.** Three layers (file, template literal, page string) ate half-escaped
+  patterns and the failure looked like a broken feature. Parse with `split` and
+  `parseFloat`, or use an element's own attribute (tiles carry
+  `title="Episode 39 · 30m · …"`).
+- **Click the control, not the word.** "Urgent" is both a filter chip and a priority
+  menu item; "Add" is both a commitment button and the banner's "Add 9". Scope to the
+  container or the role.
 - Git reports "dubious ownership" — already fixed with
   `git config --global --add safe.directory D:/PROJECTS/TheToDo/TheToDo`.
 
@@ -108,7 +124,9 @@ npm run tauri build                       # installer (cargo is already warm)
 
 | Tool | What it proves |
 |---|---|
-| `node tools/probes/probe-ui.cjs` | all 14 views mount by clicking the sidebar, expected text present, 15 interactive flows (SilentBoy exits, command palette, and the whole focus timer round trip) |
+| `node tools/probes/probe-ui.cjs` | all 14 views mount by clicking the sidebar, expected text present, 19 interactive steps (SilentBoy exits, command palette, and the whole focus timer round trip) |
+| `node tools/probes/probe-flows.cjs` | 35 feature steps judged on the *stored result*: create/tick/delete/search a task, a commitment, an off-week, a priority, a note, a diary entry, a tag, an episode, the theme, and Quick Capture across both windows |
+| `node tools/probes/zoom.cjs <view> [--region=x,y,w,h]` | one screen at 2× (optionally cropped) — how the copy errors in this list were actually found |
 | `node tools/probes/audit-dom.cjs` | nothing off-screen, under 10px, below 4.5:1, unnamed, or overlapping. Exits non-zero. Run at both 1280x800 and 800x600 |
 | `node tools/probes/shots.cjs` | a PNG per view plus `_sheet.png`, one contact sheet of everything |
 | `node tools/probes/dom.cjs <view> <sel>` | the actual DOM/geometry of a screen |
@@ -122,9 +140,10 @@ npm run tauri build                       # installer (cargo is already warm)
 Judge screenshots with `look_at_image`. A `look_at_image` read is worth more than
 ten minutes of guessing from code.
 
-**Current state: audit-dom clean at 1280x800, 800x600, 1024x640 and at 130% and
-150% interface scale; probe 6/6 views + 10/10 flows; 125 tests; 112/112
-invariants; the installed build passes `installed.cjs --health`.
+**Current state: audit-dom clean at 1280x800, 1536x792, 1024x640, 800x600 and at
+115/130/150% interface scale; probe 14/14 views + 19/19 steps; 35/35 feature steps;
+138 tests; the installed build passes `installed.cjs --health` and its tray and
+Quick Capture paths were verified against the packaged binary.
 
 ---
 
@@ -267,21 +286,21 @@ a rebuild after a front-end change is about four minutes.
     as "Invalid file format" although its own restore handles all four.
 
 **The shell (tray, windows)**
-74. Closing the window ended the app, with nothing left on screen to click: no tray
+70. Closing the window ended the app, with nothing left on screen to click: no tray
     icon, no way back. It hides to the tray now, and only the tray's Quit exits.
-75. Quick Capture had no way to the main window — the overlay is where a student
+71. Quick Capture had no way to the main window — the overlay is where a student
     starts and the list is where the thought goes.
 
 **Focus / the hour circle**
-70. `displayedRef` was an object literal rebuilt each render, so the drain loop
+72. `displayedRef` was an object literal rebuilt each render, so the drain loop
     read a stale value and the tube froze below its old level while scheduling
     frames forever. Measured: 109 frames, stuck at 81%.
-71. The app committed the session on `visibilitychange`, which fires on the way
+73. The app committed the session on `visibilitychange`, which fires on the way
     back too — alt-tabbing mid-hour banked the session, stopped the timer and
     emptied the circle.
-72. Minutes rounded the remainder on its own: 3599 s printed "60m".
-73. `repairAnalytics` never incremented its invalid counter, so it always said 0.
-74. A message's identity included the route it arrived on, so the same announcement
+74. Minutes rounded the remainder on its own: 3599 s printed "60m".
+75. `repairAnalytics` never incremented its invalid counter, so it always said 0.
+76. A message's identity included the route it arrived on, so the same announcement
     fetched by the account and by the public preview was stored twice, read twice
     and drawn twice.
 77. A session paused overnight was credited wholly to the new day, because a
@@ -291,6 +310,29 @@ a rebuild after a front-end change is about four minutes.
 79. Provider timeouts raced a timer against a live fetch: the socket stayed open and
     the model kept generating. Requests carry an AbortSignal now.
 
+**Found by reading every screen at 2×, and by driving every feature**
+80. "1 older class task left out — they are past their week": one task is not "they".
+81. "What is next" listed a struck-through completed task under the All chip.
+82. A toast at top-right covered the search field for its six seconds, and while it
+    was there it swallowed clicks meant for it. Bottom right now, and click-through.
+83. Ticking a task was hidden behind a hover — the primary action of a to-do list.
+84. Kanban titles were cut to about twelve characters by a single-line ellipsis in a
+    column a third of the window wide; and the lanes said "1 tasks".
+85. The Eisenhower matrix put the same task in two quadrants: "Do First" and
+    "Delegate" filtered the same priority list. Five tasks filled six slots.
+86. The planner printed "You have 4 of 11" above "Add the 9 you are missing" — two
+    numbers that cannot both be true, because one counted Sleep as a class.
+87. "18h free × 80% study intensity = 12h" — the product is 14h 24m; the twelve-hour
+    ceiling produced the 12 and was never mentioned.
+88. "1h 31m of 10h 5m studied" read backwards, and disagreed with the goal above it.
+89. The diary said "encrypted" in three places. It was plain text in the app's own
+    storage, and the "password hash" field held the password.
+90. Notes dated "12/3/2026" in a US order while every other date in the app is en-GB.
+91. The locked-entry prompt used a native alert, which blocks the window.
+92. Engine failures were shown verbatim: "failed to invoke engine_request".
+93. The SilentBoy hint said ⌘N on a Windows app.
+94. The tank stopped animating in a hidden window and never restarted, so a session
+    finished while the app was in the background left the old level on screen.
 ---
 
 ## 8. Ideas for what comes next
