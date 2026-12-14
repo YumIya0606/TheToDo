@@ -148,7 +148,11 @@ export function DashboardView() {
         // Aged class work is not "next", whatever the filter says. It is still in
         // the task list, and the note below says how many and where.
         .filter((t) => !(t.origin === 'class' && t.dueDate && t.dueDate < shiftDays(today, -7)))
-        .filter((t) => filter === 'all' || (filter === 'urgent' ? t.priority === 'urgent' : t.status === filter))
+        // "All" means every open task, not every task: this panel is called "what is
+        // next", and a struck-through item at the top of it answers a question nobody
+        // asked. Finished work has its own chip, and its own count above.
+        .filter((t) => (filter === 'all' ? t.status !== 'completed' : false)
+          || (filter === 'urgent' ? t.priority === 'urgent' && t.status !== 'completed' : t.status === filter))
         // What needs attention first: dated before undated, then by due date.
         .sort((a, b) => {
           const ad = a.dueDate ?? '9999-99-99';
@@ -334,8 +338,9 @@ export function DashboardView() {
 
           {staleOverdue > 0 && (
             <p className="text-[11px] text-amber-300/85 px-1">
-              {staleOverdue} older class task{staleOverdue === 1 ? '' : 's'} left out — they are
-              past their week. Clear them from{' '}
+              {staleOverdue} older class task{staleOverdue === 1 ? '' : 's'} left out —{' '}
+              {staleOverdue === 1 ? 'it is' : 'they are'} past{' '}
+              {staleOverdue === 1 ? 'its' : 'their'} week. Clear {staleOverdue === 1 ? 'it' : 'them'} from{' '}
               <button onClick={() => setView('list')} className="underline hover:text-amber-200">
                 the task list
               </button>
