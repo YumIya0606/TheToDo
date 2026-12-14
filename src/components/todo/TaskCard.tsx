@@ -165,15 +165,19 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
           )}
         </div>
 
-        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+        {/* The tick is always visible: ticking things off is the whole point of a to-do
+            list, and it used to appear only on hover. Delete can stay on hover — it is
+            the one action here that cannot be undone by doing it again. */}
+        <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={handleStatusToggle}
             aria-label={task.status === 'completed' ? 'Mark not done' : 'Mark done'}
+            title={task.status === 'completed' ? 'Mark not done' : 'Mark done'}
             className={cn(
               'p-2 rounded-lg transition-colors',
               task.status === 'completed'
-                ? 'text-slate-500 hover:text-green-400 hover:bg-green-500/10'
-                : 'text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10'
+                ? 'text-green-400 hover:text-slate-400 hover:bg-slate-500/10'
+                : 'text-slate-500 hover:text-green-400 hover:bg-green-500/10'
             )}
           >
             <CheckSquare className="h-4 w-4" />
@@ -181,7 +185,8 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
           <button
             onClick={() => deleteTask(task.id)}
             aria-label="Delete task"
-            className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+            title="Delete task"
+            className="p-2 rounded-lg text-slate-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red-400 hover:bg-red-500/10 transition-all"
           >
             <Trash2 className="h-4 w-4" />
           </button>
