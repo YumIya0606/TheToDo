@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { showInAppToast } from '@/components/common/InAppToast';
 import { Lock, Unlock, Save } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
 import { useDiaryStore } from '@/stores/diaryStore';
@@ -37,7 +38,9 @@ export function DiaryModal() {
       setContent(editingEntry.content);
       setShowPasswordInput(false);
     } else {
-      alert('Incorrect password');
+      // A native alert blocks the window and cannot be styled; the app has its own
+      // toast for exactly this.
+      showInAppToast('That password does not match this entry');
     }
   };
 
@@ -67,7 +70,7 @@ export function DiaryModal() {
       <UnifiedModal isOpen={isDiaryModalOpen} onClose={closeDiaryModal} title="Locked Entry">
         <div className="space-y-4">
           <div className="p-4 bg-purple-500/10 border border-purple-500/20 rounded-lg">
-            <p className="text-sm text-purple-300 mb-2">This entry is encrypted</p>
+            <p className="text-sm text-purple-300 mb-2">This entry is locked</p>
             <input
               type="password"
               value={unlockPassword}

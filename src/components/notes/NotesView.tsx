@@ -104,7 +104,7 @@ export function NotesView() {
                   <div className="flex items-start justify-between mb-3">
                     <FileText className="h-5 w-5 text-cyan-500 group-hover:text-cyan-400 transition-colors" />
                     <span className="text-xs text-slate-400">
-                      {new Date(note.updatedAt).toLocaleDateString()}
+                      {new Date(note.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </span>
                   </div>
                   <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-cyan-300 transition-colors">

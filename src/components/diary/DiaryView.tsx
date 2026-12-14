@@ -104,7 +104,7 @@ export function DiaryView() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-3xl font-bold bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">Diary</h2>
-          <p className="text-slate-400">Your private encrypted thoughts</p>
+          <p className="text-slate-400">Your private thoughts — kept on this device, and nowhere else</p>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex bg-[#0f2442] rounded-lg p-1 border border-cyan-900/30">
@@ -173,7 +173,7 @@ export function DiaryView() {
                         {entry.isLocked && <Lock className="h-3 w-3 text-slate-500" />}
                       </div>
                       <p className="text-slate-300 line-clamp-2 group-hover:text-white transition-colors">
-                        {entry.isLocked ? '🔒 This entry is encrypted' : entry.content.slice(0, 150)}
+                        {entry.isLocked ? '🔒 Locked — open it to read' : entry.content.slice(0, 150)}
                       </p>
                     </div>
                   </div>
