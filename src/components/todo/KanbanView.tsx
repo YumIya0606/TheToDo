@@ -34,7 +34,9 @@ export function KanbanView() {
               <div key={col.id} className="flex-1 min-w-[240px] flex flex-col bg-[#0f2442]/30 rounded-xl border border-slate-800/50">
                 <div className={`p-4 border-b border-slate-800/50 border-t-4 ${col.color} rounded-t-xl`}>
                   <h3 className="font-semibold text-white">{col.title}</h3>
-                  <span className="text-xs text-slate-500">{colTasks.length} tasks</span>
+                  <span className="text-xs text-slate-500">
+                    {colTasks.length} task{colTasks.length === 1 ? '' : 's'}
+                  </span>
                 </div>
                 <div className="p-4 flex-1 overflow-y-auto space-y-3 custom-scrollbar">
                   {colTasks.map(task => (

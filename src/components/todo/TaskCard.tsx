@@ -99,9 +99,14 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
             </span>
           )}
 
+          {/* Two lines in a narrow column, one in a wide list. A kanban lane is about
+              a third of the width, so a single-line ellipsis cut 'Attempt the paper'
+              down to 'Attempt the p' — the card showed that a task existed without
+              saying what it was. */}
           <h4
             className={cn(
-              'font-medium truncate transition-all',
+              'font-medium transition-all',
+              compact ? 'line-clamp-2 leading-snug' : 'truncate',
               task.status === 'completed' ? 'text-slate-500 line-through' : 'text-white'
             )}
             title={task.title}
