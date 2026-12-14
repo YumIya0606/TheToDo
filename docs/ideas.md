@@ -233,6 +233,25 @@ already exist as a count. This is a palette lookup and a row of dots.
 
 **Effort.** Small. **Effect.** Makes an existing number say more.
 
+## Two that are about honesty, not features
+
+**A diary that is actually encrypted.** The screen used to say "encrypted"; it is
+plain text in the app's own storage. The copy is honest now, but the promise is worth
+keeping: a passphrase derived with PBKDF2 into an AES-GCM key, the entry encrypted
+before it is stored, and the passphrase asked for once per session. The shape is one
+field on the entry plus an unlock prompt that already exists. Until then the app should
+keep saying what is true.
+
+**A clock that survives sleep.** The stopwatch is right after the interval-callback
+fix, but a laptop that suspends mid-hour still has to reconstruct what happened. A
+monotonic timestamp written every thirty seconds would let a resumed session credit the
+time it was asleep (or refuse to, visibly, which is better than silently guessing).
+
+**Where they plug in.** Both are storage changes with a migration: a `version: 3` on
+the diary and focus stores, reading v2 and re-writing on first open.
+
+**Effort.** Medium. **Effect.** The two places where "trust me" is doing the work.
+
 ## What not to build
 
 - **Badges and confetti.** They reward the wrong thing and they wear off in a week.
