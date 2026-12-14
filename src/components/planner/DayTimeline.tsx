@@ -86,7 +86,7 @@ export function DayTimeline({
           <span className="text-slate-400">
             <span className="text-emerald-300">{fmtBlock(studyDone)}</span>
             {studyDone > 0 && studyTotal > studyDone ? (
-              <span className="text-slate-600"> of {fmtBlock(studyTotal)} studied</span>
+              <span className="text-slate-600"> done of {fmtBlock(studyTotal)} planned</span>
             ) : (
               <span className="text-slate-600"> planned</span>
             )}

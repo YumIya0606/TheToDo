@@ -138,6 +138,8 @@ export function PlannerView() {
    * full. A per-day pin is still available in Study analytics, and wins when set.
    */
   const derivedGoal = studyBudget(free, studyRatio);
+  /** What the percentage actually produced, before the twelve-hour ceiling. */
+  const cappedGoal = Math.round(Math.max(0, free) * studyRatio);
   const setDerivedGoal = useFocusStore((s) => s.setDerivedGoal);
   /**
    * Only today's free time becomes the daily goal.
@@ -216,6 +218,11 @@ export function PlannerView() {
   {(() => {
     const have = new Set(commitments.map((c) => c.label.trim().toLowerCase()));
     const missing = SEED_TIMETABLE.filter((c) => !have.has(c.label.trim().toLowerCase()));
+    /* Classes present, counted from the timetable rather than from every commitment:
+       Sleep and "Revision Class" are blocks in the day, not classes in the timetable,
+       so counting commitments read "you have 4 of 11" next to "add the 9 you are
+       missing" — two numbers that cannot both be true. */
+    const present = SEED_TIMETABLE.length - missing.length;
     if (missing.length === 0) {
       return (
         <motion.div
@@ -244,7 +251,7 @@ export function PlannerView() {
           <p className="text-xs text-slate-400 mt-0.5">
             {commitments.length === 0
               ? `Adds your ${SEED_TIMETABLE.length} weekly classes, including the ones that only run every other week. You can rename, retime or delete any of them afterwards.`
-              : `You have ${commitments.length} of ${SEED_TIMETABLE.length}. This only adds what is not there, so nothing you edited by hand is overwritten.`}
+              : `You have ${present} of ${SEED_TIMETABLE.length}. This only adds what is not there, so nothing you edited by hand is overwritten.`}
           </p>
           <p className="text-[11px] text-slate-500 mt-1.5 truncate">
             {missing.map((c) => `${c.label} · ${FULL_DAY_LABELS[c.days[0]]}`).join('   ')}
@@ -331,6 +338,15 @@ export function PlannerView() {
         </div>
         <p className="text-[11px] text-slate-500 mb-3 tabular-nums">
           {fmtMinutes(free)} free × {Math.round(studyRatio * 100)}% study intensity ={' '}
+          {/* The budget is capped at twelve hours, so printing the product here read
+              "18h free × 80% = 12h", which is not arithmetic anyone can follow. Show
+              the product and the cap separately whenever the cap is what decided it. */}
+          {cappedGoal !== derivedGoal && (
+            <>
+              <span className="line-through decoration-slate-600">{fmtMinutes(cappedGoal)}</span>{' '}
+              <span className="text-slate-600">capped to</span>{' '}
+            </>
+          )}
           <span className="text-cyan-300">{fmtMinutes(derivedGoal)}</span>
           {goalOverrides[tKey] ? (
             <>
