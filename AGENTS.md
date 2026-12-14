@@ -333,6 +333,15 @@ a rebuild after a front-end change is about four minutes.
 93. The SilentBoy hint said ⌘N on a Windows app.
 94. The tank stopped animating in a hidden window and never restarted, so a session
     finished while the app was in the background left the old level on screen.
+95. "Add to Planner" returned early whenever a class had no announced end time, which
+    is nearly every real event — the most-used control on Classes was a no-op.
+96. A task could not be opened from the list, the board or the matrix: the only door
+    was Ctrl+K, and the subtasks live in that sheet.
+97. A note could not be deleted. The only bin in the app was in `NoteTree`, which
+    nothing renders.
+98. The diary stored the password verbatim in a field called `passwordHash`, and the
+    diary is exported in backups. It is PBKDF2-SHA256 now.
+99. The automation sheet's Create Job did nothing when a required field was empty.
 ---
 
 ## 8. Ideas for what comes next
