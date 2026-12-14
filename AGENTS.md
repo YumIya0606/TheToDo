@@ -141,9 +141,10 @@ Judge screenshots with `look_at_image`. A `look_at_image` read is worth more tha
 ten minutes of guessing from code.
 
 **Current state: audit-dom clean at 1280x800, 1536x792, 1024x640, 800x600 and at
-115/130/150% interface scale; probe 14/14 views + 19/19 steps; 35/35 feature steps;
-138 tests; the installed build passes `installed.cjs --health` and its tray and
-Quick Capture paths were verified against the packaged binary.
+115/130/150% interface scale; probe 14/14 views + 19/19 steps; probe-flows 75/75
+feature steps; 143 tests; the installed build passes `installed.cjs --health` and
+`--zoom=1.3`, and its tray (close hides, tray restores, Quick Capture's Open TheToDo
+button restores) was verified against the packaged binary.
 
 ---
 
@@ -342,6 +343,11 @@ a rebuild after a front-end change is about four minutes.
 98. The diary stored the password verbatim in a field called `passwordHash`, and the
     diary is exported in backups. It is PBKDF2-SHA256 now.
 99. The automation sheet's Create Job did nothing when a required field was empty.
+100. "Mark a range as watched" was disabled unless a duration preset had also been
+     chosen, which nothing on screen said — so a perfectly filled range did nothing.
+101. Two probe lessons, recorded so they cost nothing twice: `/d/` inside a template
+     literal reaches the page as `/d/`, and writing `el.value` can leave React's state
+     empty while the field shows text (use `Input.insertText`).
 ---
 
 ## 8. Ideas for what comes next
