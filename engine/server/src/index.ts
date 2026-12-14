@@ -1001,8 +1001,24 @@ app.post("/api/reproject", (_req, res) => {
  * announcement.
  */
 app.post("/api/groups/refresh", async (_req, res) => {
-  const { syncAll } = await import("./pipeline/sync.js");
+  const { syncAll, isSyncRunning } = await import("./pipeline/sync.js");
   const { channelsNeedingSync } = await import("./db/store.js");
+
+  /**
+   * Refuse while a read is in flight.
+   *
+   * `syncAll` returns the live progress immediately when one is running, and the
+   * background scheduler makes that the common case. The route used to treat that
+   * return as a finished re-read, tell the student it had re-read the groups, and
+   * then delete every row it believed was chatter — on a run that fetched nothing.
+   */
+  if (isSyncRunning()) {
+    return res.status(409).json({
+      ok: false,
+      error: "A read is already running. Let it finish, then try this again.",
+    });
+  }
+
   const before = db
     .prepare("SELECT COUNT(*) AS n FROM messages WHERE is_post = 0")
     .get() as { n: number };
@@ -1016,14 +1032,42 @@ app.post("/api/groups/refresh", async (_req, res) => {
   // the reading window keeps it bounded.
   const openGroups = channelsNeedingSync();
   const notes: string[] = [];
+  let reRead = 0;
   for (const c of openGroups) {
     try {
       db.prepare("UPDATE channels SET last_scanned_id = 0 WHERE id = ?").run(c.id);
-      await syncAll({ only: c.username, analyze: false, backfillDays: readingWindowDays() });
-      notes.push(`re-read @${c.username}`);
+      const run = await syncAll({ only: c.username, analyze: false, backfillDays: readingWindowDays() });
+      if (run.fetched > 0) {
+        reRead += 1;
+        notes.push(`re-read @${c.username} (${run.fetched} messages)`);
+      } else {
+        notes.push(`@${c.username} had nothing new to read`);
+      }
     } catch (e) {
       notes.push(`@${c.username} could not be re-read: ${(e as Error).message}`);
     }
+  }
+
+  /**
+   * Nothing was re-read, so nothing may be deleted.
+   *
+   * The whole point of this route is that the flag is *newly* correct: it re-reads
+   * the groups, and only then removes what still looks like chatter. Deleting on a
+   * run that read nothing would remove messages on the strength of the very flags
+   * the re-read was meant to check.
+   */
+  if (reRead === 0) {
+    return res.json({
+      ok: false,
+      alreadyFlagged: before.n,
+      removed: 0,
+      reRead,
+      notes,
+      error:
+        openGroups.length === 0
+          ? "No open group needed re-reading."
+          : "The groups could not be re-read, so nothing was removed.",
+    });
   }
 
   const removed = db
@@ -1044,6 +1088,7 @@ app.post("/api/groups/refresh", async (_req, res) => {
     alreadyFlagged: before.n,
     removed: Number(deleted.changes ?? 0),
     readingsRemoved: Number(removed.changes ?? 0),
+    reRead,
     notes,
     classes: data.events.length,
     studyNotes: data.boosterPlan.length,
@@ -1515,7 +1560,21 @@ app.patch("/api/custom-providers/:id", (req, res) => {
       model: req.body?.model,
       enabled: req.body?.enabled,
     });
-    res.json(updated ?? { error: "not found" });
+    // Masked like every other endpoint that returns a provider: this one used to
+    // hand the stored key back in clear text, so editing a custom provider's name
+    // put the secret into the renderer's memory and its logs.
+    res.json(
+      updated
+        ? {
+            id: updated.id,
+            name: updated.name,
+            baseUrl: updated.baseUrl,
+            masked: updated.apiKey ? maskKey(updated.apiKey) : null,
+            model: updated.model,
+            enabled: updated.enabled === 1,
+          }
+        : { error: "not found" },
+    );
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }

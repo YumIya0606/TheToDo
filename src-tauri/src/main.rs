@@ -96,10 +96,16 @@ fn place_qc(window: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), String>
         .ok_or("no current monitor")?;
     let scale = monitor.scale_factor();
     let mon_w = monitor.size().width as f64 / scale;
+    // Positions are relative to the monitor's own origin, not to the virtual desktop:
+    // on a second screen the overlay was placed relative to 0,0 and appeared over the
+    // wrong monitor entirely.
+    let origin = monitor.position();
+    let mon_x = origin.x as f64 / scale;
+    let mon_y = origin.y as f64 / scale;
     // The right edge is the monitor's own right edge; the shape floats just
     // inside it, low enough to clear a maximized app's close-button strip.
-    let x = mon_w - w - QC_RIGHT_GAP;
-    let y = QC_TOP_GAP;
+    let x = mon_x + mon_w - w - QC_RIGHT_GAP;
+    let y = mon_y + QC_TOP_GAP;
     window
         .set_size(tauri::LogicalSize::new(w, h))
         .map_err(|e| e.to_string())?;
@@ -457,10 +463,15 @@ fn engine_log_tail(app: tauri::AppHandle) -> String {
     if len > WINDOW && file.seek(SeekFrom::Start(len - WINDOW)).is_err() {
         return String::new();
     }
-    let mut buf = String::new();
-    if file.read_to_string(&mut buf).is_err() {
+    // Read bytes, not a String: seeking to `len - WINDOW` lands mid-character as soon
+    // as a log line contains non-ASCII (Sinhala is logged constantly), and
+    // `read_to_string` then failed with InvalidData — returning an empty diagnostic
+    // exactly when a student needed to know why the engine would not start.
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
         return String::new();
     }
+    let buf = String::from_utf8_lossy(&bytes).to_string();
     // A partial first line from the seek is dropped rather than shown mangled.
     let body = if len > WINDOW {
         buf.split_once('\n').map(|(_, rest)| rest).unwrap_or(&buf)
@@ -592,6 +603,11 @@ async fn engine_request(
         .map_err(|e| format!("Bad method: {e}"))?;
 
     let mut req = client.request(m, &url);
+    // Every request from the app names itself. The engine refuses mutations that do
+    // not, because a web page on this machine can otherwise POST to the loopback
+    // port with a "simple" request that CORS never gets a chance to stop — and some
+    // of those routes delete rows.
+    req = req.header("x-thetodo-client", "app");
     if let Some(b) = body {
         req = req
             .header(reqwest::header::CONTENT_TYPE, "application/json")

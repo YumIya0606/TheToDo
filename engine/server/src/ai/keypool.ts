@@ -230,10 +230,15 @@ export function report(id: number, outcome: Outcome, message = ""): void {
   const fails = (row?.fail_count ?? 0) + 1;
 
   if (outcome === "rate_limit") {
-    // Back off harder each consecutive failure, within reason.
-    const current = row?.disabled_until ?? 0;
-    const base = Math.max(current, now + COOLDOWN_MS);
-    const cooldown = Math.min(base * 2 ** Math.min(fails - 1, 6) - now, MAX_COOLDOWN_MS);
+    /**
+     * Back off harder with each consecutive failure, within reason.
+     *
+     * This multiplied an *absolute timestamp* by 2^n: the second failure produced a
+     * number in the billions, `Math.min` clamped it, and every throttled key was
+     * then parked for the maximum 45 minutes — a flat wait dressed up as a backoff.
+     * The doubling belongs on the duration.
+     */
+    const cooldown = Math.min(COOLDOWN_MS * 2 ** Math.min(Math.max(fails - 1, 0), 6), MAX_COOLDOWN_MS);
     db.prepare(
       `UPDATE api_keys SET fail_count = ?, status = 'rate_limited', disabled_until = ?,
         last_error = ? WHERE id = ?`,

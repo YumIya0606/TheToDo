@@ -265,9 +265,26 @@ describe('the reading window bounds the work', () => {
   it('the queue only offers messages inside the window', () => {
     const at = engine.indexOf('export function unanalyzedMessages');
     expect(at).toBeGreaterThan(-1);
-    const body = engine.slice(at, at + 1400);
-    expect(body).toMatch(/m\.date >= \?/);
-    expect(body).toContain('windowStartSec()');
+    const queue = engine.slice(at, engine.indexOf('export type { Analysis', at));
+    // The clause lives in a variable now (an explicit id list bypasses it), so the
+    // guard looks for the rule rather than for its place in one long string.
+    expect(queue).toMatch(/m\.date >= \?/);
+    expect(queue).toContain('windowStartSec()');
+  });
+
+  /**
+   * Named messages are not narrowed by the window.
+   *
+   * "Verify these readings" deletes the analyses it is handed and re-queues them by
+   * id. While the queue still applied the window to explicit ids, a reading older
+   * than the window was deleted and could never be read again — the route answered
+   * "queued: n" while destroying the very thing it was asked to check.
+   */
+  it('an explicit list of ids is not narrowed by the window', () => {
+    const at = engine.indexOf('export function unanalyzedMessages');
+    const queue = engine.slice(at, engine.indexOf('export type { Analysis', at));
+    expect(queue).toMatch(/const windowClause = explicit \?/);
+    expect(queue).toContain('explicit ? [] : [windowStartSec()]');
   });
 
   /**
@@ -309,7 +326,7 @@ describe('the reading window bounds the work', () => {
     // it has grown before, and a byte count that happens to cut the SQL in half
     // makes this pass or fail for reasons unrelated to the clock it guards.
     const queue = engine.slice(at, engine.indexOf('export type { Analysis', at));
-    expect(queue).toMatch(/WHERE m\.date >= \?/);
+    expect(queue).toMatch(/m\.date >= \?/);
     expect(queue).toMatch(/windowStartSec\(/);
     expect(queue).not.toMatch(/created_at/);
   });

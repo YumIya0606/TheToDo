@@ -647,12 +647,25 @@ export function unanalyzedMessages(
   ids?: number[],
 ): RawMessageRow[] {
   if (ids && ids.length === 0) return [];
-  const onlyThese = ids && ids.length ? `AND m.id IN (${ids.map(() => "?").join(",")})` : "";
+  const explicit = Boolean(ids && ids.length);
+  const onlyThese = explicit ? `m.id IN (${ids!.map(() => "?").join(",")})` : "";
   // Retries first: those are one request from being a result, and leaving them
   // behind means reading the same message twice on the next run.
   const order = newestFirst
     ? "CASE WHEN a.provider = 'error' THEN 0 ELSE 1 END, m.date DESC"
     : "m.date ASC";
+
+  /**
+   * Named messages are not asked for a date.
+   *
+   * The window is what an unattended sweep may look at. "Verify these readings" is a
+   * person naming rows, and it deletes their analyses first — so applying the window
+   * to an explicit list meant any message older than it lost its reading and could
+   * never be re-read: the route answered `queued: n` while destroying the thing it
+   * was asked to check. Explicit ids are their own justification.
+   */
+  const windowClause = explicit ? "1 = 1" : "m.date >= ?";
+  const windowParams = explicit ? [] : [windowStartSec()];
   return db
     .prepare(
       `SELECT m.*,
@@ -661,13 +674,13 @@ export function unanalyzedMessages(
        FROM messages m
        JOIN channels c ON c.id = m.channel_id
        LEFT JOIN analysis a ON a.message_id = m.id
-       WHERE m.date >= ?
+       WHERE ${windowClause}
          AND (a.message_id IS NULL OR a.provider = 'error')
-         ${onlyThese}
+         ${onlyThese ? `AND ${onlyThese}` : ""}
        ORDER BY ${order}
        LIMIT ?`,
     )
-    .all(...(ids && ids.length ? [windowStartSec(), ...ids, limit] : [windowStartSec(), limit])) as RawMessageRow[];
+    .all(...windowParams, ...(explicit ? ids! : []), limit) as RawMessageRow[];
 }
 
 export type { Analysis, Extraction };

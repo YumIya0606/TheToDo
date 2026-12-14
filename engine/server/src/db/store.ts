@@ -6,6 +6,8 @@ import { classifyLink, extractLinks, hostOf } from "../telegram/links.js";
 export interface InsertResult {
   fetched: number;
   inserted: number;
+  /** Rows that were already stored and were refreshed, rather than added. */
+  updated?: number;
   /** Messages a person wrote, skipped because the group did not send them. */
   skippedChatter?: number;
   newestId: number;
@@ -69,11 +71,24 @@ export function storeMessages(
     ON CONFLICT(message_id, url) DO UPDATE SET kind = excluded.kind`);
 
   let inserted = 0;
+  let updated = 0;
   let newestId = 0;
   let oldestId = Number.MAX_SAFE_INTEGER;
 
+  /**
+   * Whether this message was already here.
+   *
+   * `inserted` used to be incremented for every row the statement touched, so it
+   * always equalled `fetched` and the two counters in the sync log carried no
+   * information at all — a run that added nothing and a run that added everything
+   * looked identical. An index lookup on the unique key is cheap next to the insert
+   * it is measuring.
+   */
+  const alreadyHave = db.prepare("SELECT 1 AS found FROM messages WHERE channel_id = ? AND msg_id = ?");
+
   const tx = db.transaction((rows: ScrapedMessage[]) => {
     for (const m of rows) {
+      const existed = Boolean(alreadyHave.get(channelId, m.msgId));
       const info = insertMsg.get({
         channel_id: channelId,
         msg_id: m.msgId,
@@ -127,7 +142,8 @@ export function storeMessages(
 
       if (m.msgId > newestId) newestId = m.msgId;
       if (m.msgId < oldestId) oldestId = m.msgId;
-      inserted++;
+      if (existed) updated++;
+      else inserted++;
     }
   });
 
@@ -141,14 +157,17 @@ export function storeMessages(
     `UPDATE messages
         SET is_post = 0,
             post_author = COALESCE(@post_author, post_author)
-      WHERE channel_id = @channel_id AND msg_id = @msg_id AND source = @source`,
+      -- Deliberately not filtered by source: a row first stored by the public
+      -- preview can only ever be corrected by a later account read, and matching on
+      -- source made that correction impossible — the very rows this route exists to
+      -- clean were the ones it could never reach.
+      WHERE channel_id = @channel_id AND msg_id = @msg_id`,
   );
   const flagChat = db.transaction((rows: ScrapedMessage[]) => {
     for (const m of rows) {
       flagExistingChat.run({
         channel_id: channelId,
         msg_id: m.msgId,
-        source,
         post_author: m.postAuthor ?? null,
       });
     }
@@ -168,6 +187,7 @@ export function storeMessages(
   return {
     fetched: messages.length,
     inserted,
+    updated,
     /**
      * How many were a person talking rather than the group announcing something.
      *
