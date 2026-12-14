@@ -52,3 +52,15 @@ export function formatDate(dateString?: string): string {
   const date = new Date(dateString);
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date);
 }
+/**
+ * The label for the modifier key on this machine.
+ *
+ * The SilentBoy screen showed "⌘N" — the Mac glyph — on a Windows app, so the one
+ * shortcut hint in the interface named a key that does not exist on the keyboard in
+ * front of the student. The handlers already accept either key; only the hint was wrong.
+ */
+export function modKeyLabel(): string {
+  if (typeof navigator === 'undefined') return 'Ctrl';
+  const platform = (navigator.platform || '') + ' ' + (navigator.userAgent || '');
+  return /mac/i.test(platform) ? '⌘' : 'Ctrl';
+}

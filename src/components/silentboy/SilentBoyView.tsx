@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useDiaryStore } from '@/stores/diaryStore';
 import type { DiaryEntry } from '@/stores/diaryStore';
-import { cn } from '@/lib/utils';
+import { cn, modKeyLabel } from '@/lib/utils';
 
 const MOODS = [
   { label: 'Sad', color: 'text-blue-400/80 border-blue-500/30 bg-blue-500/10' },
@@ -263,7 +263,7 @@ export function SilentBoyView({ onExit }: { onExit?: () => void }) {
                 >
                   <Plus className="h-4 w-4" /> New Piece
                   <kbd className="text-[10px] text-slate-400 border border-slate-700 rounded px-1">
-                    ⌘N
+                    {modKeyLabel()} N
                   </kbd>
                 </button>
               </div>
