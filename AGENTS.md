@@ -115,6 +115,15 @@ npm run tauri build                       # installer (cargo is already warm)
 - **Click the control, not the word.** "Urgent" is both a filter chip and a priority
   menu item; "Add" is both a commitment button and the banner's "Add 9". Scope to the
   container or the role.
+- **Kill what you start.** Every probe, the dev server, the release binary and the
+  engine each leave a process behind, and a run that forgets them leaves the owner's
+  machine paging. Before ending a session:
+  `taskkill //IM thetodo.exe //F`; kill node processes whose command line contains
+  `vite` or `server-launcher`; and kill Edge by its profile, not by name —
+  `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'HeadlessEdge' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`.
+  Child renderers of a headless browser have command lines that do not mention
+  `headless`, so filtering on that misses 17 of 18 of them. Delete the matching
+  `%TEMP%HeadlessEdge*` and `thetodo-probe-*` profiles too.
 - Git reports "dubious ownership" — already fixed with
   `git config --global --add safe.directory D:/PROJECTS/TheToDo/TheToDo`.
 
