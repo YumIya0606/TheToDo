@@ -130,12 +130,39 @@ export interface EngineConnection {
   modelsWarning?: string;
 }
 
+/**
+ * A failed engine call, said in words a student can act on.
+ *
+ * These errors are shown verbatim in Settings and on the classes screen, and the raw
+ * text was whatever the bridge produced — 'failed to invoke engine_request' or, in the
+ * harness, 'no stub for engine_request'. The detail is still logged for a bug report;
+ * the sentence on screen says what happened and what to try.
+ */
+export class EngineError extends Error {
+  detail?: string;
+  constructor(message: string, detail?: string) {
+    super(message);
+    this.name = 'EngineError';
+    this.detail = detail;
+  }
+}
+
 async function call(path: string, method = 'GET', body?: unknown): Promise<any> {
-  const text = await invoke<string>('engine_request', {
-    path,
-    method,
-    body: body === undefined ? null : JSON.stringify(body),
-  });
+  let text: string;
+  try {
+    text = await invoke<string>('engine_request', {
+      path,
+      method,
+      body: body === undefined ? null : JSON.stringify(body),
+    });
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : String(e);
+    console.error('[engine] ' + method + ' ' + path + ' failed:', detail);
+    throw new EngineError(
+      'The reading engine did not answer. It starts with the app, so give it a moment and try again — if it stays quiet, check Settings › Tuition channels.',
+      detail
+    );
+  }
   const parsed = text ? JSON.parse(text) : null;
   // Every state response carries the engine's date. Taking it here means the app's
   // idea of today follows the tuition calendar rather than the machine's timezone,
