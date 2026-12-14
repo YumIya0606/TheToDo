@@ -156,6 +156,20 @@ const dumpControls = (cdp) =>
     await cdp.eval(SEED_SCRIPT + '\n"seeded"');
     await fresh();
 
+    /** Reload without reseeding, for a flow that must keep what it just wrote. */
+    const reload = async () => {
+      await cdp.eval('window.__probeDoc = 1; "stamped"').catch(() => {});
+      await cdp.send('Page.navigate', { url: URL });
+      return waitFor(
+        cdp,
+        `typeof window.__probeDoc === 'undefined'
+           && document.readyState === 'complete'
+           && [...document.querySelectorAll('button')].length > 10`,
+        15000,
+        'a reloaded app shell'
+      );
+    };
+
     const nav = (label) =>
       cdp.eval(`(() => {
         const want = ${JSON.stringify(label)}.toLowerCase();
@@ -173,6 +187,11 @@ const dumpControls = (cdp) =>
       if (dumpAt === 'notes') { await nav('Notes'); await sleep(500); await clickText(cdp, 'New Note'); }
       if (dumpAt === 'diary') { await nav('Diary'); await sleep(500); await clickText(cdp, 'New Entry'); }
       if (dumpAt === 'planner') await nav('Planner');
+      if (dumpAt === 'task') {
+        await nav('List View');
+        await sleep(600);
+        await cdp.eval("document.querySelector('button[aria-label=\"Open Finish tute 12 questions 22-30\"]').click()");
+      }
       if (dumpAt === 'capture') {
         // A different URL, not a hash change: switching the hash is a same-document
         // navigation, so the app never re-runs the capture-window check.
@@ -563,6 +582,216 @@ const dumpControls = (cdp) =>
       const after = (await tasks(cdp)).find((t) => t.id === 't2')?.priority;
       step('the priority badge opens a menu', Boolean(chosen));
       step('choosing a priority stores it', after === 'urgent', `${before} -> ${after}`);
+    }]);
+
+    /* ------------------------------------------------- the rest of each */
+
+    flows.push(['task: subtask', async () => {
+      await fresh();
+      await nav('List View');
+      await sleep(700);
+      const before = (await tasks(cdp)).find((t) => t.id === 't3')?.completedSubtasks;
+      const opened = await cdp.eval(`(() => {
+        const b = document.querySelector('button[aria-label="Open Finish tute 12 questions 22-30"]');
+        if (b) { b.click(); return true; }
+        return false;
+      })()`);
+      await sleep(800);
+      // The steps are buttons with a tick box, not inputs.
+      const ticked = await cdp.eval(`(() => {
+        // The step rows are divs whose first button is the tick box; the label is a
+        // span, so matching on button text finds nothing.
+        const row = [...document.querySelectorAll('div')].find((d) =>
+          /^Q27$/.test((d.textContent || '').trim()) && d.querySelector('button'));
+        const toggle = row && row.querySelector('button');
+        if (toggle) { toggle.click(); return true; }
+        return false;
+      })()`);
+      await sleep(400);
+      const saved = await clickText(cdp, 'Save Changes');
+      await sleep(800);
+      const after = (await tasks(cdp)).find((t) => t.id === 't3')?.completedSubtasks;
+      step('a task opens from its title', opened);
+      step('a subtask can be ticked', ticked, `${before}/3 -> ${after}/3`);
+      step('ticking one is stored', saved && after === (before ?? 0) + 1, `${before} -> ${after}`);
+    }]);
+
+    flows.push(['notes: delete', async () => {
+      await fresh();
+      await nav('Notes');
+      await sleep(700);
+      const count = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-notes') || '{"state":{"notes":[]}}').state.notes || []).length`);
+      const before = await count();
+      const opened = await cdp.eval(`(() => {
+        const el = [...document.querySelectorAll('div')].find((d) =>
+          d.className && /cursor-pointer/.test(d.className) && /integration by parts/.test(d.textContent || ''));
+        if (el) { el.click(); return true; }
+        return false;
+      })()`);
+      await sleep(400);
+      // The bin is on the card, and asks in place before it removes anything.
+      const deleted = await cdp.eval(`(() => {
+        const bin = document.querySelector('button[aria-label^="Delete "]');
+        if (bin) { bin.click(); return true; }
+        return false;
+      })()`);
+      await sleep(300);
+      const confirmed = await cdp.eval(`(() => {
+        const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'Delete');
+        if (btn) { btn.click(); return true; }
+        return false;
+      })()`);
+      await sleep(600);
+      const after = await count();
+      step('a note opens for reading', opened);
+      step('the card offers delete, and confirms in place', deleted && confirmed);
+      step('deleting a note removes it', after === before - 1, `${before} -> ${after}`);
+    }]);
+
+    flows.push(['tags: delete', async () => {
+      await fresh();
+      await nav('Tags');
+      await sleep(700);
+      const count = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-tag-storage') || '{"state":{"tags":[]}}').state.tags || []).length`);
+      const before = await count();
+      // A tag that nothing carries: removing a definition that is still in use is
+      // deliberately a no-op for the list, because "tagged" is what makes a tag exist.
+      const asked = await cdp.eval(`(() => {
+        const btn = document.querySelector('button[aria-label="Remove #revision"]');
+        if (btn) { btn.click(); return true; }
+        return false;
+      })()`);
+      await sleep(600);
+      const after = await count();
+      step('a tag offers a delete control', asked);
+      if (asked) step('deleting a tag removes it', after === before - 1, `${before} -> ${after}`);
+    }]);
+
+    flows.push(['diary: lock and unlock', async () => {
+      await fresh();
+      await nav('Diary');
+      await sleep(700);
+      await clickText(cdp, 'New Entry');
+      await sleep(700);
+      await typeInto(cdp, 'dear diary', 'A locked probe entry.');
+      // The lock switch sits beside the words "Lock this entry" and carries no text
+      // of its own, so it is found through the row that names it.
+      const locked = await cdp.eval(`(() => {
+        const label = [...document.querySelectorAll('span')].find((x) => /Lock this entry/i.test(x.textContent || ''));
+        const row = label && label.closest('div');
+        const btn = row && row.querySelector('button');
+        if (btn) { btn.click(); return true; }
+        return false;
+      })()`);
+      await sleep(400);
+      const typedPw = await cdp.eval(`(() => {
+        const el = document.querySelector('input[type="password"]');
+        if (!el) return false;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(el, 'probe-pass');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+      const saved = await clickText(cdp, 'Save Entry');
+      await sleep(800);
+      const stored = await cdp.eval(`(() => {
+        const entries = (JSON.parse(localStorage.getItem('thetodo-diary-storage') || '{"state":{"entries":[]}}').state.entries) || [];
+        const found = entries.find((e) => /locked probe/i.test(e.content || ''));
+        return found ? { isLocked: found.isLocked, password: found.passwordHash } : null;
+      })()`);
+      step('an entry can be marked locked', Boolean(locked && typedPw));
+      step('saving keeps it as a locked entry', saved && Boolean(stored && stored.isLocked), stored ? String(stored.isLocked) : 'not stored');
+      step('the password is not stored in the clear', Boolean(stored) && stored.password !== 'probe-pass', stored ? `stored: ${String(stored.password).slice(0, 12)}` : 'none');
+
+      // And it can be opened again: wrong password first, then right.
+      // Reloaded, not reseeded — reseeding would wipe the entry this flow just wrote.
+      await reload();
+      await nav('Diary');
+      await sleep(700);
+      // Clicking the text is enough: React's handler is on the row, and a click on a
+      // child bubbles to it. A locked entry shows the lock notice instead of its words,
+      // so that notice is what there is to aim at.
+      const reopened = await cdp.eval(`(() => {
+        const notice = [...document.querySelectorAll('span, p, div')].find(
+          (el) => el.children.length === 0 && /Locked — open it to read/.test(el.textContent || '')
+        );
+        if (notice) { notice.click(); return true; }
+        const any = [...document.querySelectorAll('p')].find((el) => /probe|oscillations|paper/i.test(el.textContent || ''));
+        if (any) { any.click(); return true; }
+        return false;
+      })()`);
+      await sleep(900);
+      const askedForPassword = await cdp.eval(`Boolean(document.querySelector('input[type="password"]'))`);
+      if (!askedForPassword) {
+        const seen = await cdp.eval("document.body.innerText.replace(/\s+/g, ' ').slice(0, 260)");
+        console.log('      diary after reopen:', JSON.stringify(seen));
+      }
+      const typedWrong = await cdp.eval(`(() => {
+        const el = document.querySelector('input[type="password"]');
+        if (!el) return false;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(el, 'wrong-one');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        const btn = [...document.querySelectorAll('button')].find((b) => /unlock/i.test(b.textContent || ''));
+        if (btn) { btn.click(); return true; }
+        return false;
+      })()`);
+      await sleep(900);
+      const stillLocked = await cdp.eval(`Boolean(document.querySelector('input[type="password"]'))`);
+      await cdp.eval(`(() => {
+        const el = document.querySelector('input[type="password"]');
+        if (!el) return false;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(el, 'probe-pass');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        const btn = [...document.querySelectorAll('button')].find((b) => /unlock/i.test(b.textContent || ''));
+        if (btn) btn.click();
+        return true;
+      })()`);
+      await sleep(1000);
+      const openedNow = await cdp.eval(`(() => {
+        const box = document.querySelector('textarea');
+        return Boolean(box && /locked probe/i.test(box.value || ''));
+      })()`);
+      step('a locked entry asks for its password', reopened && askedForPassword);
+      step('the wrong password does not open it', typedWrong && stillLocked);
+      step('the right password shows the entry', openedNow);
+    }]);
+
+    flows.push(['automation: delete', async () => {
+      await fresh();
+      await nav('Automation');
+      await sleep(700);
+      const count = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-automation-jobs') || '{"state":{"jobs":[]}}').state.jobs || []).length`);
+      const before = await count();
+      const clicked = await cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /delete|remove/i.test((x.getAttribute('aria-label') || '') + (x.title || '')));
+        if (b) { b.click(); return true; }
+        return false;
+      })()`);
+      await sleep(500);
+      const confirmed = await clickText(cdp, 'Delete');
+      await sleep(600);
+      const after = await count();
+      step('a job offers delete', clicked);
+      step('deleting a job removes it', after === before - 1, `${before} -> ${after}`);
+    }]);
+
+    flows.push(['new item: note and diary', async () => {
+      await fresh();
+      const notes = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-notes') || '{"state":{"notes":[]}}').state.notes || []).length`);
+      const before = await notes();
+      await clickText(cdp, 'New Item');
+      await sleep(700);
+      const tabbed = await clickText(cdp, 'Note');
+      await sleep(500);
+      const typed = await typeInto(cdp, 'title', 'From the new item sheet');
+      await sleep(250);
+      const saved = await clickText(cdp, 'Create');
+      await sleep(800);
+      const after = await notes();
+      step('the sheet offers a Note type', tabbed);
+      step('it writes a note', saved && after === before + 1, `${before} -> ${after}`);
     }]);
 
     /* -------------------------------------------------------------- run them */

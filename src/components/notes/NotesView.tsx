@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { FileText, Plus, Search, FolderOpen } from 'lucide-react';
+import { FileText, Plus, Search, FolderOpen, Trash2 } from 'lucide-react';
+import { showInAppToast } from '../common/InAppToast';
 import { useUIStore } from '@/stores/uiStore';
 import { useNoteStore } from '@/stores/noteStore';
 import { Card } from '../ui/Button';
@@ -23,7 +24,17 @@ import { htmlToText } from '@/lib/utils';
 export function NotesView() {
   const openNoteModal = useUIStore((s) => s.openNoteModal);
   const notes = useNoteStore((s) => s.notes);
+  const deleteNote = useNoteStore((s) => s.deleteNote);
   const [searchQuery, setSearchQuery] = useState('');
+  /**
+   * A note could never be deleted.
+   *
+   * The only bin in the codebase lived in NoteTree, which nothing renders — so the
+   * one screen that lists notes had no way to remove one, and deleting a duplicated
+   * or wrong note meant clearing app data. The bin is here now, and it asks in place
+   * rather than through a browser confirm, like the automation screen does.
+   */
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   const sorted = useMemo(
     () => [...notes].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')),
@@ -103,9 +114,37 @@ export function NotesView() {
                 <Card className="p-6 h-full hover:border-cyan-500/50 transition-all group flex flex-col">
                   <div className="flex items-start justify-between mb-3">
                     <FileText className="h-5 w-5 text-cyan-500 group-hover:text-cyan-400 transition-colors" />
-                    <span className="text-xs text-slate-400">
-                      {new Date(note.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-400">
+                        {new Date(note.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </span>
+                      {confirming === note.id ? (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteNote(note.id);
+                            setConfirming(null);
+                            showInAppToast('Note deleted');
+                          }}
+                          aria-label={`Confirm deleting ${htmlToText(note.title)}`}
+                          className="text-[11px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/40 hover:bg-rose-500/30 transition-colors"
+                        >
+                          Delete
+                        </button>
+                      ) : (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirming(note.id);
+                          }}
+                          aria-label={`Delete ${htmlToText(note.title)}`}
+                          title="Delete this note"
+                          className="p-1 rounded text-slate-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-300 hover:bg-rose-500/10 transition-all"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-cyan-300 transition-colors">
                     {htmlToText(note.title)}

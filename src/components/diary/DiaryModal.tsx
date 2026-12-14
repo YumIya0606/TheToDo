@@ -5,6 +5,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { useDiaryStore } from '@/stores/diaryStore';
 import { UnifiedModal } from '../common/UnifiedModal';
 import { cn } from '@/lib/utils';
+import { hashDiaryPassword, verifyDiaryPassword } from '@/lib/diaryLock';
 
 export function DiaryModal() {
   const { isDiaryModalOpen, closeDiaryModal, editingDiaryId } = useUIStore();
@@ -33,8 +34,8 @@ export function DiaryModal() {
     }
   }, [editingEntry, isDiaryModalOpen]);
 
-  const handleUnlock = () => {
-    if (editingEntry && editingEntry.passwordHash === unlockPassword) {
+  const handleUnlock = async () => {
+    if (editingEntry && (await verifyDiaryPassword(editingEntry.passwordHash, unlockPassword))) {
       setContent(editingEntry.content);
       setShowPasswordInput(false);
     } else {
@@ -44,14 +45,24 @@ export function DiaryModal() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!content.trim() && !editingEntry) return;
+
+    /**
+     * A new password is hashed before it is stored; keeping the existing hash when the
+     * field is left empty avoids re-hashing nothing. An unlocked entry keeps no hash at
+     * all, so unlocking a formerly locked entry really does remove the lock.
+     */
+    let passwordHash: string | undefined;
+    if (isLocked) {
+      passwordHash = password ? await hashDiaryPassword(password) : editingEntry?.passwordHash;
+    }
 
     const entryData = {
       content,
       isLocked,
-      passwordHash: isLocked ? (password || editingEntry?.passwordHash) : undefined,
+      passwordHash,
       date: editingEntry?.date || new Date().toISOString(),
     };
 
@@ -98,7 +109,7 @@ export function DiaryModal() {
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between p-3 bg-[#060f1c] rounded-lg border border-cyan-900/30">
-          <span className="text-sm text-slate-300">Encrypt this entry</span>
+          <span className="text-sm text-slate-300">Lock this entry</span>
           <button
             type="button"
             onClick={() => setIsLocked(!isLocked)}

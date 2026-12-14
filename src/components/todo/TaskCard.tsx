@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { CalendarClock, CheckSquare, Trash2, ExternalLink, PlayCircle } from 'lucide-react';
 import { useTaskStore } from '@/stores/taskStore';
+import { useUIStore } from '@/stores/uiStore';
 import { usePlannerStore } from '@/stores/plannerStore';
 import { useFocusStore } from '@/stores/focusStore';
 import { InteractivePriorityBadge } from '@/components/tasks/InteractivePriorityBadge';
@@ -24,6 +25,7 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
   const updateTask = useTaskStore((s) => s.updateTask);
   const deleteTask = useTaskStore((s) => s.deleteTask);
   const commitments = usePlannerStore((s) => s.commitments);
+  const openTaskModal = useUIStore((s) => s.openTaskModal);
   const setSubject = useFocusStore((s) => s.setSubject);
   const setActiveTask = useFocusStore((s) => s.setActiveTask);
   const toggleFocusMode = useFocusStore((s) => s.toggleFocusMode);
@@ -103,16 +105,23 @@ export const TaskCard = memo(function TaskCard({ task, compact = false }: TaskCa
               a third of the width, so a single-line ellipsis cut 'Attempt the paper'
               down to 'Attempt the p' — the card showed that a task existed without
               saying what it was. */}
-          <h4
+          {/* The title is the way in.
+              A task could not be opened from the list or the board at all: the only
+              door was the command palette, and its subtasks live in the edit sheet.
+              Clicking the words is what everyone tries first. */}
+          <button
+            type="button"
+            onClick={() => openTaskModal(task.id)}
+            title={`Open "${task.title}"`}
+            aria-label={`Open ${task.title}`}
             className={cn(
-              'font-medium transition-all',
+              'block w-full text-left font-medium transition-all hover:underline decoration-slate-600 underline-offset-2',
               compact ? 'line-clamp-2 leading-snug' : 'truncate',
               task.status === 'completed' ? 'text-slate-500 line-through' : 'text-white'
             )}
-            title={task.title}
           >
             {heading}
-          </h4>
+          </button>
 
           {!compact && note && (
             <p className="text-sm text-slate-400 mt-1 line-clamp-2 whitespace-pre-line">
