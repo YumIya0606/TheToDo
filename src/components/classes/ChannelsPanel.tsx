@@ -98,14 +98,15 @@ export function ChannelsPanel({
   if (alive === false) {
     return (
       <p className="text-[12px] text-slate-500 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2.5">
-        Channel coverage appears once the reading engine is running. Start it from{' '}
+        The reading engine is not answering, so channel coverage is unavailable right now.
+        It starts with the app — if it stays quiet, open{' '}
         <button
           onClick={onOpenSettings}
           className="text-cyan-300 hover:underline underline-offset-2"
         >
           Settings › Tuition channels
-        </button>
-        .
+        </button>{' '}
+        to check it.
       </p>
     );
   }
