@@ -194,12 +194,43 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
     [kind]
   );
 
+  /**
+   * The length to give the episodes in a range when none was chosen.
+   *
+   * Pressing "Mark #40–#42 as watched" with a valid range and no duration chosen did
+   * nothing at all — `rangeMinutes == null` returned early, and the button looks
+   * perfectly ready. The episodes' own most common length is the answer a person
+   * would have given, so that is the default.
+   */
+  const lengthForRange = (from: number, to: number): number => {
+    const counts = new Map<number, number>();
+    for (const ep of series.episodes) {
+      if (ep.num < from || ep.num > to) continue;
+      counts.set(ep.minutes, (counts.get(ep.minutes) ?? 0) + 1);
+    }
+    let best = 0;
+    let bestCount = -1;
+    for (const [minutes, count] of counts) {
+      if (count > bestCount) {
+        best = minutes;
+        bestCount = count;
+      }
+    }
+    return best || 30;
+  };
+
   const markRange = (e: React.FormEvent) => {
     e.preventDefault();
     const f = Math.round(Number(rangeFrom));
     const t = Math.round(Number(rangeTo));
-    if (!Number.isFinite(f) || !Number.isFinite(t) || f < 1 || f > t || t > st.total || rangeMinutes == null) return;
-    applyBoosterChangeWithStudy({ type: 'markRange', series: kind, from: f, to: t, minutes: rangeMinutes });
+    if (!Number.isFinite(f) || !Number.isFinite(t) || f < 1 || f > t || t > st.total) return;
+    applyBoosterChangeWithStudy({
+      type: 'markRange',
+      series: kind,
+      from: f,
+      to: t,
+      minutes: rangeMinutes ?? lengthForRange(f, t),
+    });
     setRangeFrom('');
     setRangeTo('');
     setRangeMinutes(null);
@@ -227,13 +258,13 @@ function SeriesPanel({ series, kind, light }: { series: BoosterSeries; kind: Boo
     setCountEdit(false);
   };
 
+  // No duration is required any more: a range takes the length those episodes
+  // already have (see lengthForRange). Requiring a preset left the button disabled
+  // for anyone who typed a range and pressed it, which reads as a dead control.
   const rangeValid =
-    Number.isFinite(Number(rangeFrom)) &&
-    Number.isFinite(Number(rangeTo)) &&
-    Number(rangeFrom) >= 1 &&
-    Number(rangeTo) >= Number(rangeFrom) &&
-    Number(rangeTo) <= st.total &&
-    rangeMinutes != null;
+    Number(rangeFrom.trim()) >= 1 &&
+    Number(rangeTo.trim()) >= Number(rangeFrom.trim()) &&
+    Number(rangeTo.trim()) <= st.total;
 
   return (
     <div className={cn('rounded-3xl border p-6', light ? 'bg-white border-slate-200' : 'bg-white/[0.03] border-white/10')}>

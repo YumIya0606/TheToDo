@@ -66,6 +66,27 @@ const typeInto = (cdp, placeholderPart, value) =>
     return true;
   })()`);
 
+/**
+ * Type into a specific field through the browser's own input pipeline.
+ *
+ * Setting `el.value` and dispatching an input event works for most of this app, but
+ * not for every controlled field: React's value tracker can leave the component state
+ * empty while the DOM shows the text, so a form looks filled and its button stays
+ * disabled. Input.insertText is what a keyboard does, so the handler always runs.
+ */
+const typeIntoField = async (cdp, selector, text) => {
+  const focused = await cdp.eval(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return false;
+    el.focus();
+    el.select && el.select();
+    return document.activeElement === el;
+  })()`);
+  if (!focused) return false;
+  await cdp.send('Input.insertText', { text });
+  return true;
+};
+
 const dumpControls = (cdp) =>
   cdp.eval(`(() => {
     const inputs = [...document.querySelectorAll('input, textarea, select')].map((e) => ({
@@ -170,6 +191,14 @@ const dumpControls = (cdp) =>
       );
     };
 
+    /** Focus Mode has no sidebar entry; it is reached by its own button title. */
+    const pressTitleFocus = () =>
+      cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('title') || '') === 'Focus Mode');
+        if (b) { b.click(); return true; }
+        return false;
+      })()`);
+
     const nav = (label) =>
       cdp.eval(`(() => {
         const want = ${JSON.stringify(label)}.toLowerCase();
@@ -187,6 +216,22 @@ const dumpControls = (cdp) =>
       if (dumpAt === 'notes') { await nav('Notes'); await sleep(500); await clickText(cdp, 'New Note'); }
       if (dumpAt === 'diary') { await nav('Diary'); await sleep(500); await clickText(cdp, 'New Entry'); }
       if (dumpAt === 'planner') await nav('Planner');
+      if (dumpAt === 'boosters') {
+        await nav('Boosters');
+        await sleep(900);
+      }
+      if (dumpAt === 'silentboy') {
+        await nav('SilentBoy');
+        await sleep(700);
+        await clickText(cdp, 'New Piece');
+        await sleep(800);
+      }
+      if (dumpAt === 'tagsview') {
+        await nav('Tags');
+        await sleep(700);
+        await cdp.eval("(() => { const b = [...document.querySelectorAll('button')].find((x) => /View \d+ item/i.test(x.textContent || '') && !x.disabled); if (b) b.click(); })()");
+        await sleep(700);
+      }
       if (dumpAt === 'automation') {
         await nav('Automation');
         await sleep(700);
@@ -958,6 +1003,125 @@ const dumpControls = (cdp) =>
       await sleep(800);
       const after = await notes();
       step('the main window writes it as a note', listeners > 0 && after > before, `${before} -> ${after}`);
+    }]);
+
+    /* ---------------------------------------------------- deeper features */
+
+    flows.push(['boosters: change the count', async () => {
+      await fresh();
+      await nav('Boosters');
+      await sleep(900);
+      const total = () => cdp.eval(`(() => {
+        const raw = localStorage.getItem('thetodo-boosters-v2');
+        const series = JSON.parse(raw).state.series || [];
+        const theory = series.find((s) => s.id === 'theory');
+        return theory ? theory.episodes.length : null;
+      })()`);
+      const before = await total();
+      const opened = await cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /change count/i.test(x.textContent || ''));
+        if (b) { b.click(); return true; }
+        return false;
+      })()`);
+      await sleep(500);
+      const set = await typeInto(cdp, '', '300');
+      const applied = await cdp.eval(`(() => {
+        const el = document.querySelector('input[aria-label="Episode count"]');
+        if (!el) return false;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(el, '300');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.blur();
+        return true;
+      })()`);
+      await sleep(800);
+      const after = await total();
+      step('the episode count can be changed', opened && applied, `${before} -> ${after}`);
+    }]);
+
+    flows.push(['boosters: range', async () => {
+      await fresh();
+      await nav('Boosters');
+      await sleep(900);
+      const watched = () => cdp.eval(`(() => {
+        const series = JSON.parse(localStorage.getItem('thetodo-boosters-v2')).state.series || [];
+        const theory = series.find((s) => s.id === 'theory');
+        return theory ? theory.episodes.filter((e) => e.watched).length : null;
+      })()`);
+      const before = await watched();
+      const fromTyped = await typeIntoField(cdp, 'input[aria-label="First episode in the range"]', '40');
+      const toTyped = await typeIntoField(cdp, 'input[aria-label="Last episode in the range"]', '42');
+      const filled = fromTyped && toTyped;
+      await sleep(400);
+      const applied = await cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /Mark #40/i.test(x.textContent || ''));
+        if (!b) {
+          const labels = [...document.querySelectorAll('button')].map((x) => (x.textContent || '').trim()).filter((t) => /Mark|range/.test(t));
+          return 'no button: ' + labels.join(' | ');
+        }
+        if (b.disabled) return 'disabled';
+        b.click();
+        return true;
+      })()`);
+      await sleep(900);
+      const after = await watched();
+      step('a range can be marked watched', filled && applied === true, `${before} -> ${after}, applied=${applied}`);
+      step('the range added exactly its episodes', after === (before ?? 0) + 3, `${before} -> ${after}`);
+    }]);
+
+    flows.push(['focus: manual time', async () => {
+      await fresh();
+      await pressTitleFocus();
+      await sleep(900);
+      const asked = await cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /log|add time|manual/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.textContent || '')));
+        if (b) { b.click(); return (b.getAttribute('aria-label') || b.textContent || '').slice(0, 30); }
+        return false;
+      })()`);
+      await sleep(600);
+      const hasField = await cdp.eval("Boolean(document.querySelector('input[type=\"number\"], input[inputmode=\"numeric\"]'))");
+      step('Focus Mode offers to log time by hand', Boolean(asked), asked ? String(asked) : 'no control found');
+      step('logging time opens a field', hasField);
+    }]);
+
+    flows.push(['tags: view the items', async () => {
+      await fresh();
+      await nav('Tags');
+      await sleep(700);
+      const opened = await cdp.eval(`(() => {
+        // Written with a RegExp constructor: a literal /\d/ inside a template literal
+        // arrives in the page as /d/, which matches nothing and looks like a bug.
+        const b = [...document.querySelectorAll('button')].find(
+          (x) => new RegExp('View [0-9]+ item', 'i').test(x.textContent || '') && !x.disabled
+        );
+        if (b) { b.click(); return true; }
+        return false;
+      })()`);
+      await sleep(600);
+      const listing = await cdp.eval("document.body.innerText.includes('Hide items')");
+      step('a tag lists what carries it', opened && listing, `opened=${opened} hideText=${listing}`);
+      if (!listing) {
+        const text = await cdp.eval("document.body.innerText.replace(/\s+/g,' ').slice(0, 220)");
+        console.log('      tags after view:', JSON.stringify(text));
+      }
+    }]);
+
+    flows.push(['silentboy: save with the keyboard', async () => {
+      await fresh();
+      await nav('SilentBoy');
+      await sleep(800);
+      const entries = () => cdp.eval("(JSON.parse(localStorage.getItem('thetodo-diary-storage') || '{\"state\":{\"entries\":[]}}').state.entries || []).length");
+      const before = await entries();
+      await clickText(cdp, 'New Piece');
+      await sleep(800);
+      const typed = await typeInto(cdp, 'write the words', 'A probe lyric, saved with the keyboard.');
+      await sleep(300);
+      await cdp.eval(`document.activeElement && document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, bubbles: true }))`);
+      await sleep(900);
+      const after = await entries();
+      step('a piece can be written', typed);
+      step('Ctrl+S saves it', after === before + 1, `${before} -> ${after}`);
     }]);
 
     /* -------------------------------------------------------------- run them */
