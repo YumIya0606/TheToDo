@@ -12,6 +12,16 @@ interface UnifiedModalProps {
   onSubmit?: (e: React.FormEvent) => void;
   submitLabel?: React.ReactNode;
   isSubmitting?: boolean;
+  /**
+   * Blocked on something the form itself knows about.
+   *
+   * The automation form marks its fields `required` and leans on the browser's own
+   * validation, so pressing Create Job with an empty path did nothing at all — the
+   * bubble is easy to miss and the sheet says nothing. A disabled button with a
+   * reason says it before the press.
+   */
+  submitDisabled?: boolean;
+  submitDisabledReason?: string;
 }
 
 export function UnifiedModal({ 
@@ -21,7 +31,9 @@ export function UnifiedModal({
   children, 
   onSubmit, 
   submitLabel = "Save",
-  isSubmitting = false
+  isSubmitting = false,
+  submitDisabled = false,
+  submitDisabledReason
 }: UnifiedModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
@@ -108,7 +120,8 @@ export function UnifiedModal({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || submitDisabled}
+                    title={submitDisabled ? submitDisabledReason : undefined}
                     className={cn(
                       "px-6 py-2 rounded-lg text-sm font-bold text-white shadow-lg transition-all transform active:scale-95",
                       "bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500",

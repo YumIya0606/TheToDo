@@ -187,6 +187,26 @@ const dumpControls = (cdp) =>
       if (dumpAt === 'notes') { await nav('Notes'); await sleep(500); await clickText(cdp, 'New Note'); }
       if (dumpAt === 'diary') { await nav('Diary'); await sleep(500); await clickText(cdp, 'New Entry'); }
       if (dumpAt === 'planner') await nav('Planner');
+      if (dumpAt === 'automation') {
+        await nav('Automation');
+        await sleep(700);
+        await clickText(cdp, 'New Job');
+        await sleep(700);
+      }
+      if (dumpAt === 'classes') {
+        await nav('Classes');
+        await sleep(800);
+        await cdp.eval("(() => { const b = [...document.querySelectorAll('button')].find((x) => /Full syllabus|Attempt the paper|2027 Physics/.test(x.textContent || '')); if (b) b.click(); })()");
+        await sleep(700);
+      }
+      if (dumpAt === 'settings') {
+        await nav('Settings');
+        await sleep(600);
+        await clickText(cdp, 'Notifications');
+        await sleep(700);
+        const sw = await cdp.eval("({ switches: document.querySelectorAll('[role=\"switch\"]').length, text: document.body.innerText.slice(0, 400) })");
+        console.log(JSON.stringify(sw, null, 2));
+      }
       if (dumpAt === 'task') {
         await nav('List View');
         await sleep(600);
@@ -792,6 +812,152 @@ const dumpControls = (cdp) =>
       const after = await notes();
       step('the sheet offers a Note type', tabbed);
       step('it writes a note', saved && after === before + 1, `${before} -> ${after}`);
+    }]);
+
+    /* ------------------------------------------------ the remaining screens */
+
+    flows.push(['classes: add to planner', async () => {
+      await fresh();
+      await nav('Classes');
+      await sleep(900);
+      const count = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-planner-storage') || '{"state":{"commitments":[]}}').state.commitments || []).length`);
+      const before = await count();
+      // The paper is the one not already in the plan — a class already in the week
+      // shows "In your Planner" instead of an add button, and the seeded timetable
+      // already contains the theory class.
+      const expanded = await cdp.eval(`(() => {
+        const row = [...document.querySelectorAll('button')].find((b) => /2027 Physics Paper 02/i.test(b.textContent || ''));
+        if (row) { row.click(); return true; }
+        return false;
+      })()`);
+      await sleep(600);
+      // The control says "Add to Planner · 1h" once the row is open.
+      const added = await cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /Add to Planner/i.test(x.textContent || ''));
+        if (b) { b.click(); return true; }
+        return false;
+      })()`);
+      await sleep(800);
+      const after = await count();
+      if (after === before) {
+        const chips = await cdp.eval("document.body.innerText.match(/Added|In your Planner/g)?.length ?? 0");
+        const labels = await cdp.eval("JSON.parse(localStorage.getItem('thetodo-planner-storage')).state.commitments.map((c) => c.label + ' ' + c.startTime + '-' + c.endTime).join(' | ')");
+        console.log('      classes: clicked=' + added + ' chips=' + chips + ' commitments=' + labels);
+      }
+      step('a class row expands', expanded);
+      step('a class can be added to the planner', added && after > before, `${before} -> ${after}`);
+    }]);
+
+    flows.push(['settings: a switch', async () => {
+      await fresh();
+      await nav('Settings');
+      await sleep(800);
+      // Appearance is the section with real switches; Notifications has an Enable
+      // button and a pointer to the planner instead.
+      const opened = await clickText(cdp, 'Appearance');
+      await sleep(600);
+      const switches = await cdp.eval(`document.querySelectorAll('[role="switch"]').length`);
+      const readSwitches = () => cdp.eval(`[...document.querySelectorAll('[role="switch"]')].map((s) => s.getAttribute('aria-checked')).join(',')`);
+      const before = await readSwitches();
+      const flipped = await cdp.eval(`(() => {
+        const sw = document.querySelector('[role="switch"]');
+        if (!sw) return false;
+        sw.click();
+        return true;
+      })()`);
+      await sleep(600);
+      const after = await readSwitches();
+      step('the appearance section opens with switches', opened && switches > 0, `${switches} switch(es)`);
+      step('a switch is there to flip', flipped);
+      step('flipping it takes effect', before !== after, `${before} -> ${after}`);
+      if (before === after) {
+        const state = await cdp.eval("localStorage.getItem('thetodo-settings')");
+        console.log('      settings state:', String(state).slice(0, 160));
+      }
+    }]);
+
+    flows.push(['automation: new job', async () => {
+      await fresh();
+      await nav('Automation');
+      await sleep(700);
+      const count = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-automation-jobs') || '{"state":{"jobs":[]}}').state.jobs || []).length`);
+      const before = await count();
+      const opened = await clickText(cdp, 'New Job');
+      await sleep(700);
+      const typed = await typeInto(cdp, 'daily backup script', 'Probe job');
+      await sleep(250);
+      // The button stays disabled until the form can actually be submitted.
+      const disabledWithoutPath = await cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /Create Job/i.test(x.textContent || ''));
+        return b ? b.disabled : null;
+      })()`);
+      await typeInto(cdp, 'scripts', 'C:/Scripts/probe.cmd');
+      await sleep(200);
+      await typeInto(cdp, 'python main', 'cmd /c echo probe');
+      await sleep(250);
+      const saved = await clickText(cdp, 'Create Job');
+      await sleep(700);
+      const after = await count();
+      step('the new-job form opens', opened);
+      step('a job can be named', typed);
+      step('the create button waits for the form', disabledWithoutPath === true, String(disabledWithoutPath));
+      step('saving adds the job', saved && after === before + 1, `${before} -> ${after}, clicked=${saved}`);
+      if (after === before) {
+        const state = await cdp.eval("localStorage.getItem('thetodo-automation-jobs')?.slice(0, 220) ?? 'none'");
+        console.log('      automation store:', state);
+      }
+    }]);
+
+    flows.push(['palette: run an action', async () => {
+      await fresh();
+      await nav('List View');
+      await sleep(600);
+      await cdp.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))`);
+      await sleep(500);
+      const typed = await typeInto(cdp, 'search', 'kanban');
+      await sleep(500);
+      const ran = await cdp.eval(`(() => {
+        const first = document.querySelector('[role="option"], li, button');
+        const el = [...document.querySelectorAll('[role="option"], li button, button')]
+          .find((b) => /kanban/i.test(b.textContent || ''));
+        if (el) { el.click(); return true; }
+        return false;
+      })()`);
+      await sleep(700);
+      const onBoard = await cdp.eval("document.body.innerText.includes('Kanban Board')");
+      step('the palette takes a query', typed);
+      step('running a command switches the view', ran && onBoard);
+    }]);
+
+    flows.push(['capture: note tab', async () => {
+      await fresh();
+      const notes = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-notes') || '{"state":{"notes":[]}}').state.notes || []).length`);
+      const before = await notes();
+      await cdp.send('Page.navigate', { url: URL + '?capture=1#/quick-capture' });
+      await waitFor(cdp, `Boolean(document.querySelector('input[placeholder*="What do you need" i]'))`, 8000, 'the overlay');
+      await clickText(cdp, 'Note');
+      await sleep(500);
+      // The placeholder changes with the tab ("What's on your mind?"), so the field is
+      // addressed as the overlay's first input rather than by its words.
+      const typed = await cdp.eval(`(() => {
+        const el = document.querySelector('[role="dialog"] input, div input');
+        if (!el) return false;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(el, 'Captured note from the overlay');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+      await sleep(250);
+      await clickText(cdp, 'Capture');
+      await sleep(700);
+      const emitted = await cdp.eval(`(window.__emitted || []).filter((e) => e.event === 'quick-capture').pop()`);
+      step('the overlay has a Note mode', typed && Boolean(emitted && emitted.payload));
+      step('a note capture says note', Boolean(emitted && emitted.payload && emitted.payload.kind === 'note'), emitted ? emitted.payload.kind : 'none');
+      await reload();
+      const listeners = await cdp.eval(`window.__probeEmit('quick-capture', ${JSON.stringify({ kind: 'note', title: 'Captured note from the overlay', content: '', priority: 'medium' })})`);
+      await sleep(800);
+      const after = await notes();
+      step('the main window writes it as a note', listeners > 0 && after > before, `${before} -> ${after}`);
     }]);
 
     /* -------------------------------------------------------------- run them */

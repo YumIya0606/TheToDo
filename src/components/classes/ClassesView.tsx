@@ -171,16 +171,31 @@ export function ClassesView({
     return set;
   }, [commitments]);
 
+  /**
+   * When a class has no announced end, it is added as one hour — which is what the
+   * button has always said ("Add to Planner · 1h") and what its tooltip promises.
+   *
+   * It did not work: the function returned early unless `e.endTime` was set, so the
+   * one-click route did nothing at all for every class whose end was never announced,
+   * and the engine's own exports carry `endTime: null` for almost every event. The
+   * button stayed on screen, the click did nothing, and nothing said why.
+   */
+  const oneHourAfter = (start: string): string => {
+    const [h, m] = start.split(':').map(Number);
+    const end = Math.min(h * 60 + m + 60, 23 * 60 + 50);
+    return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+  };
+
   const addToPlanner = (e: RadarEvent) => {
     // A date is required: `new Date('nullT00:00:00').getDay()` is NaN, which made a
     // commitment that no weekday ever matched — invisible on the timetable and
     // blocking the real class from being added later.
-    if (!e.date || !e.startTime || !e.endTime) return;
+    if (!e.date || !e.startTime) return;
     const label = e.title;
     addCommitment({
       label,
       startTime: e.startTime,
-      endTime: e.endTime,
+      endTime: e.endTime ?? oneHourAfter(e.startTime),
       days: [new Date(`${e.date}T00:00:00`).getDay()],
       subject: toPlannerSubject(e.subject),
       source: 'classradar',

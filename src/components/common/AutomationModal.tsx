@@ -87,6 +87,8 @@ export function AutomationModal() {
       onSubmit={handleSubmit}
       submitLabel={editingJob ? 'Save Changes' : 'Create Job'}
       isSubmitting={isSubmitting}
+      submitDisabled={!formData.title.trim() || !formData.scriptPath.trim() || !formData.command.trim()}
+      submitDisabledReason="A job needs a title, a script path and a command before it can run."
     >
       <div className="space-y-5">
         <div>
