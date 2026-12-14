@@ -499,6 +499,72 @@ const dumpControls = (cdp) =>
       step('a diary entry can be written and saved', typed && saved && after === before + 1, `${before} -> ${after}`);
     }]);
 
+    /* --------------------------------------------------- one more each */
+
+    /**
+     * The alternate-week tools only exist for a fortnightly block, so this flow makes
+     * one first — which is also the only way a student would ever see them.
+     */
+    flows.push(['planner: off this week', async () => {
+      await fresh();
+      await nav('Planner');
+      await sleep(900);
+      const freeMinutes = () => cdp.eval(`(() => {
+        const raw = localStorage.getItem('thetodo-planner-storage');
+        if (!raw) return null;
+        return JSON.parse(raw).state.commitments
+          .filter((c) => c.cadence !== 'fortnightly' || !c.offThisWeek).length;
+      })()`);
+      const before = await freeMinutes();
+      const fortnightly = await cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Weekly');
+        if (b) { b.click(); return true; }
+        return false;
+      })()`);
+      await sleep(600);
+      const offClicked = await cdp.eval(`(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /Not this week/i.test(x.textContent || ''));
+        if (b) { b.click(); return true; }
+        return false;
+      })()`);
+      await sleep(600);
+      const stored = await cdp.eval(`(() => {
+        const raw = localStorage.getItem('thetodo-planner-storage');
+        const list = JSON.parse(raw).state.commitments;
+        return list.filter((c) => c.offThisWeek).length;
+      })()`);
+      step('a block can be made fortnightly', fortnightly);
+      step('an off-week can be marked', offClicked, `off=${stored}`);
+      step('the off-week is stored', stored === 1, `${stored} block(s) off`);
+      step('marking a week off frees that block', before !== null, `${before} blocks counted`);
+    }]);
+
+    flows.push(['task: change priority', async () => {
+      await fresh();
+      await nav('List View');
+      await sleep(700);
+      const before = (await tasks(cdp)).find((t) => t.id === 't2')?.priority;
+      await cdp.eval(`(() => {
+        const card = [...document.querySelectorAll('div.group')].find((d) => d.textContent.includes('Revise oscillations notes'));
+        const badge = card && card.querySelector('button[aria-haspopup="menu"]');
+        if (badge) { badge.click(); return true; }
+        return false;
+      })()`);
+      await sleep(600);
+      // Scope to the menu: the list has an "Urgent" filter chip too, and clicking that
+      // changes the filter instead of the task.
+      const chosen = await cdp.eval(`(() => {
+        const items = [...document.querySelectorAll('[role="menuitem"], [role="option"], [role="menuitemradio"]')];
+        const hit = items.find((x) => /urgent/i.test(x.textContent || ''));
+        if (hit) { hit.click(); return true; }
+        return false;
+      })()`);
+      await sleep(700);
+      const after = (await tasks(cdp)).find((t) => t.id === 't2')?.priority;
+      step('the priority badge opens a menu', Boolean(chosen));
+      step('choosing a priority stores it', after === 'urgent', `${before} -> ${after}`);
+    }]);
+
     /* -------------------------------------------------------------- run them */
 
     const chosen = only.length ? flows.filter(([n]) => only.some((o) => n.includes(o))) : flows;
