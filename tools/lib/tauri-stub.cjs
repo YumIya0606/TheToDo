@@ -100,10 +100,55 @@ const STUB = `
     ]),
   };
 
-  const invoke = (cmd) => {
+  /**
+   * A real event bus, in one page.
+   *
+   * The app's two windows talk through Tauri events, and the stub used to answer
+   * listen/unlisten with 0 and drop everything on the floor. That made the whole
+   * Quick Capture path untestable — the overlay emitted into nothing and no probe
+   * could tell a delivered capture from a lost one. Listeners now register, emit
+   * records and dispatches, and window.__probeEmit lets a test play the part of the
+   * other window.
+   */
+  const listeners = new Map();
+  const dispatch = (name, payload) => {
+    const ids = listeners.get(name) || [];
+    for (const id of ids) {
+      const fn = window['_' + id];
+      if (typeof fn === 'function') {
+        try { fn({ event: name, id: 0, payload }); } catch (err) { console.error(err); }
+      }
+    }
+    return ids.length;
+  };
+  window.__emitted = [];
+  window.__probeEmit = (name, payload) => dispatch(name, payload);
+
+  const invoke = (cmd, args) => {
     // Tauri plugin commands are namespaced, and the event plugin is used by the
     // app shell on every screen.
-    if (cmd === 'plugin:event|listen' || cmd === 'plugin:event|unlisten') return Promise.resolve(0);
+    if (cmd === 'plugin:event|listen') {
+      const list = listeners.get(args && args.event) || [];
+      list.push(args && args.handler);
+      listeners.set(args && args.event, list);
+      return Promise.resolve(list.length);
+    }
+    if (cmd === 'plugin:event|unlisten') {
+      // Tauri identifies a listener by id; the handler id is only used on listen.
+      const drop = (args && (args.eventId ?? args.handler));
+      const list = (listeners.get(args && args.event) || []).filter((id) => id !== drop);
+      listeners.set(args && args.event, list);
+      return Promise.resolve(0);
+    }
+    if (cmd === 'plugin:event|emit') {
+      window.__emitted.push({ event: args && args.event, payload: args && args.payload });
+      dispatch(args && args.event, args && args.payload);
+      return Promise.resolve(0);
+    }
+    // Window commands the overlay uses after a capture. Answering them keeps the
+    // overlay's own window from throwing a page exception mid-flow.
+    if (cmd === 'plugin:window|hide' || cmd === 'plugin:window|show'
+        || cmd === 'plugin:window|set_focus' || cmd === 'plugin:window|unminimize') return Promise.resolve(null);
     if (cmd in answers) return Promise.resolve(answers[cmd]);
     // Anything unstubbed fails loudly rather than resolving silently, so the
     // probe reports what the screen was actually missing.

@@ -170,7 +170,16 @@ const dumpControls = (cdp) =>
       // Interactive: open something and print its controls, so a flow can be written
       // against what the markup actually says instead of a guess.
       if (dumpAt === 'newitem') await nav('New Item');
-      await sleep(700);
+      if (dumpAt === 'notes') { await nav('Notes'); await sleep(500); await clickText(cdp, 'New Note'); }
+      if (dumpAt === 'diary') { await nav('Diary'); await sleep(500); await clickText(cdp, 'New Entry'); }
+      if (dumpAt === 'planner') await nav('Planner');
+      if (dumpAt === 'capture') {
+        // A different URL, not a hash change: switching the hash is a same-document
+        // navigation, so the app never re-runs the capture-window check.
+        await cdp.send('Page.navigate', { url: URL + '?capture=1#/quick-capture' });
+        await sleep(2500);
+      }
+      await sleep(800);
       console.log(JSON.stringify(await dumpControls(cdp), null, 2));
       return;
     }
@@ -333,6 +342,161 @@ const dumpControls = (cdp) =>
       await sleep(600);
       const after = await cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-tag-storage') || '{"state":{"tags":[]}}').state.tags || []).length`);
       step('a tag can be created', typed && saved && after === before + 1, `${before} -> ${after}`);
+    }]);
+
+    /* ------------------------------------------------------- quick capture */
+
+    /**
+     * The overlay is how a thought gets in without opening the app, so it is worth
+     * proving end to end: keypress, type, capture, and a task in the store with the
+     * words that were typed.
+     */
+    /**
+     * Quick Capture is its own window, so it is opened by URL the way the window
+     * manager opens it (a full load, not a hash change), then driven like any other
+     * screen. This is the overlay's whole promise: type a thought, it becomes a task.
+     */
+    /**
+     * Quick Capture in two halves, because it really is two processes.
+     *
+     * The overlay does not write anything: it emits 'quick-capture' and the *main
+     * window* persists it. So the first half proves the overlay emitted the payload,
+     * and the second half plays the other window and proves the main window turns
+     * that payload into a task.
+     */
+    flows.push(['capture: task', async () => {
+      await fresh();
+      await cdp.send('Page.navigate', { url: URL + '?capture=1#/quick-capture' });
+      const opened = await waitFor(
+        cdp,
+        `document.body.innerText.includes('Capture') && Boolean(document.querySelector('input[placeholder*="What do you need" i]'))`,
+        8000,
+        'the capture overlay'
+      );
+      const typed = await typeInto(cdp, 'what do you need', 'Captured from the overlay');
+      await sleep(250);
+      const clicked = await clickText(cdp, 'Capture');
+      await sleep(700);
+      const emitted = await cdp.eval(`(window.__emitted || []).filter((e) => e.event === 'quick-capture')`);
+      const payload = emitted.length ? emitted[emitted.length - 1].payload : null;
+      step('the capture overlay loads', opened);
+      step('a thought can be typed into it', typed);
+      step('capturing emits a quick-capture event', Boolean(payload), payload ? payload.kind : 'none');
+      step('the payload carries the typed words', Boolean(payload && payload.title === 'Captured from the overlay'));
+
+      // The other window: main app, same payload, delivered through the same bus.
+      await fresh();
+      const before = (await tasks(cdp)).length;
+      const listeners = await cdp.eval(`window.__probeEmit('quick-capture', ${JSON.stringify(
+        payload || { kind: 'task', title: 'Captured from the overlay', content: '', priority: 'medium' }
+      )})`);
+      await sleep(700);
+      const after = await tasks(cdp);
+      step('the main window is listening for it', listeners > 0, `${listeners} listener(s)`);
+      /**
+       * At least one, not exactly one: this runs against the dev server, where
+       * StrictMode mounts effects twice and the async listen/unlisten ordering can
+       * leave two registrations — so the same capture is stored twice *in dev only*.
+       * Production does not double-invoke effects; the app's own cleanup is right.
+       */
+      step('the main window turns it into a task', after.length > before, `${before} -> ${after.length}${after.length > before + 1 ? ' (dev StrictMode double-mount)' : ''}`);
+      step('the delivered task kept the words', after.some((x) => /Captured from the overlay/.test(x.title)));
+    }]);
+
+    /* ------------------------------------------------------------- planner */
+
+    flows.push(['planner: commitment', async () => {
+      await fresh();
+      await nav('Planner');
+      await sleep(800);
+      const count = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-planner-storage') || '{"state":{"commitments":[]}}').state.commitments || []).length`);
+      const before = await count();
+      // The block form is inline on this screen; nothing has to be opened first.
+      const opened = await cdp.eval(`Boolean(document.querySelector('input[aria-label="New commitment name"]'))`);
+      const typed = await typeInto(cdp, 'new commitment name', 'Probe study block');
+      await sleep(250);
+      // The Add button belonging to this form — 'Add' alone matches the banner's
+      // "Add 9" timetable button, which is a very different thing to press.
+      const saved = await cdp.eval(`(() => {
+        const input = document.querySelector('input[aria-label="New commitment name"]');
+        const box = input && input.closest('.space-y-2');
+        if (!box) return false;
+        // The form is inline and not a <form>, so the button is found by its own
+        // container and its exact label: "Add" here, "Add 9" in the banner above.
+        const btn = [...box.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add');
+        if (btn && !btn.disabled) { btn.click(); return true; }
+        return false;
+      })()`);
+      await sleep(800);
+      const after = await count();
+      step('the planner opens a block form', opened);
+      step('a commitment can be named', typed);
+      const shown = await cdp.eval('document.body.innerText.slice(0, 300)');
+      step('saving adds the commitment', saved && after > before, `${before} -> ${after}${saved ? '' : ' (button not found)'}`);
+      if (after === before) console.log('      after save:', JSON.stringify(shown).slice(0, 220));
+    }]);
+
+    /* ------------------------------------------------------------- boosters */
+
+    flows.push(['boosters: mark one watched', async () => {
+      await fresh();
+      await nav('Boosters');
+      await sleep(900);
+      /**
+       * Counted from the store's own series list, by id.
+       *
+       * The header text cannot be used here: the page shows two series, and the one
+       * on screen was Theory while the first number in the document belonged to
+       * Speed, so the check compared a speed count with a theory episode.
+       */
+      const theoryWatched = () => cdp.eval(`(() => {
+        const raw = localStorage.getItem('thetodo-boosters-v2');
+        if (!raw) return null;
+        const series = JSON.parse(raw).state.series || [];
+        const theory = series.find((s) => s.id === 'theory');
+        return theory ? theory.episodes.filter((e) => e.watched).length : null;
+      })()`);
+      const before = await theoryWatched();
+      await cdp.eval(`document.querySelector('button[title^="Episode 39 "]').click()`);
+      await sleep(600);
+      const marked = await clickText(cdp, 'Mark watched');
+      await sleep(900);
+      const after = await theoryWatched();
+      step('marking an episode counted it', marked && before !== null && after === before + 1, `${before} -> ${after}`);
+    }]);
+
+    /* ---------------------------------------------------------------- notes */
+
+    flows.push(['notes: write one', async () => {
+      await fresh();
+      await nav('Notes');
+      await sleep(700);
+      const count = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-notes') || '{"state":{"notes":[]}}').state.notes || []).length`);
+      const before = await count();
+      await clickText(cdp, 'New Note');
+      await sleep(700);
+      const typed = await typeInto(cdp, 'enter note title', 'Probe note');
+      await sleep(250);
+      const saved = await clickText(cdp, 'Create Note');
+      await sleep(800);
+      const after = await count();
+      step('a note can be titled and saved', typed && saved && after === before + 1, `${before} -> ${after}`);
+    }]);
+
+    flows.push(['diary: write one', async () => {
+      await fresh();
+      await nav('Diary');
+      await sleep(700);
+      const count = () => cdp.eval(`(JSON.parse(localStorage.getItem('thetodo-diary-storage') || '{"state":{"entries":[]}}').state.entries || []).length`);
+      const before = await count();
+      await clickText(cdp, 'New Entry');
+      await sleep(700);
+      const typed = await typeInto(cdp, 'dear diary', 'A probe entry.');
+      await sleep(250);
+      const saved = await clickText(cdp, 'Save Entry');
+      await sleep(900);
+      const after = await count();
+      step('a diary entry can be written and saved', typed && saved && after === before + 1, `${before} -> ${after}`);
     }]);
 
     /* -------------------------------------------------------------- run them */

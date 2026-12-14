@@ -104,6 +104,11 @@ for (const [name, view] of Object.entries(VIEWS)) {
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
   await cdp.send('Log.enable');
+  // Headless Edge reports the page as hidden, and a hidden page gets no animation
+  // frames — so the focus tube's drain never ran and the check failed at random,
+  // depending on whether the tab happened to be focused. Focus emulation makes the
+  // document behave like a focused window, which is what a student's window is.
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
   // The stub has to be in place before any app module evaluates.
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
 
@@ -588,8 +593,14 @@ for (const [name, view] of Object.entries(VIEWS)) {
   })()`);
 
   await pressTitle("Stop the timer and save this session to today's total");
-  await sleep(1800);
-  const drained = await waterLevel();
+  await sleep(800);
+  // The drain is an animation: poll until it reaches the bottom, so a slow first
+  // frame is not read as a tube that failed to empty.
+  let drained = await waterLevel();
+  for (let i = 0; i < 30 && drained !== 0; i++) {
+    await sleep(200);
+    drained = await waterLevel();
+  }
   const frames = await cdp.eval('window.__frames');
   const dbg = await cdp.eval('({ticks: window.__drainTicks, cur: window.__drainCur, target: window.__drainTarget, vis: document.visibilityState})');
   console.log('    drain debug', JSON.stringify(dbg));

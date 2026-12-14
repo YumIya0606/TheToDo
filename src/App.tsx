@@ -250,6 +250,21 @@ function App() {
   displayedRef.current = displayedProgress;
 
   /**
+   * A counter that ticks whenever the window becomes visible again.
+   *
+   * The drain loop below refuses to run in a hidden window, which is right — but it
+   * then exited, and nothing restarted it. A session finished while the window was
+   * hidden (after alt-tabbing away, or from the tray) left the tank showing its old
+   * level until something else moved it. Bumping this re-arms the animation.
+   */
+  const [visibilityEpoch, setVisibilityEpoch] = useState(0);
+  useEffect(() => {
+    const bump = () => setVisibilityEpoch((n) => n + 1);
+    document.addEventListener('visibilitychange', bump);
+    return () => document.removeEventListener('visibilitychange', bump);
+  }, []);
+
+  /**
    * The drain animation, and only while there is something to drain.
    *
    * This ran a `requestAnimationFrame` loop unconditionally, on every view, for the
@@ -320,7 +335,7 @@ function App() {
       running = false;
       cancelAnimationFrame(raf);
     };
-  }, [fluidProgressPct, isSilentMode]);
+  }, [fluidProgressPct, isSilentMode, visibilityEpoch]);
 
   /**
    * The day the rest of the app means by "today".
